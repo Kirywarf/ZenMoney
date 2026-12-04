@@ -4,6 +4,9 @@
 #include <iostream>
 #include <iomanip>
 #include <sstream>
+#include <algorithm>
+#include <cctype>
+#include <map>
 
 namespace ZenMoneyApp {
 
@@ -15,7 +18,8 @@ namespace ZenMoneyApp {
           budgetManager("data/budgets.txt", "data/limits.txt"),
           reportManager("data/reports.txt"),
           currentUser(nullptr),
-          isRunning(true) {}
+          isRunning(true),
+          adminInUserMode(false) {}
 
     FinanceSystem::~FinanceSystem() {}
 
@@ -36,8 +40,9 @@ namespace ZenMoneyApp {
     void FinanceSystem::run() {
         while (isRunning) {
             if (!currentUser) {
+                adminInUserMode = false;
                 showAuthMenu();
-            } else if (currentUser->isAdmin()) {
+            } else if (currentUser->isAdmin() && !adminInUserMode) {
                 showAdminMenu();
             } else {
                 showUserMenu();
@@ -58,7 +63,8 @@ namespace ZenMoneyApp {
         std::cout << " 0. Выход из программы\n";
         std::cout << "------------------------------------------------------\n";
 
-        int choice = InputValidator::readInt("Выберите действие [0-3]: ", 0, 3); InputValidator::clearScreen();
+        int choice = InputValidator::readInt("Выберите действие [0-3]: ", 0, 3);
+        InputValidator::clearScreen();
         switch (choice) {
             case 1: handleLogin(); break;
             case 2: handleRegistration(); break;
@@ -121,7 +127,7 @@ namespace ZenMoneyApp {
         std::cout << " Разработчик: Студент БГУИР группы 577901 Чернецкий К.В.\n";
         std::cout << " Руководитель: Салапура М.Н.\n";
         std::cout << " Год выполнения: 2026\n";
-        std::cout << " Язык: C++ (Стандартная библиотека C++17, STL, OOP Architecture)\n";
+        std::cout << " Язык: C++ (Стандарт C++17, библиотека STL)\n";
         std::cout << "======================================================\n";
         InputValidator::pauseConsole();
     }
@@ -138,10 +144,15 @@ namespace ZenMoneyApp {
         std::cout << " 5. Аналитические финансовые отчеты и экспорт\n";
         std::cout << " 6. Просмотр категорий доходов и расходов\n";
         std::cout << " 7. Мой профиль\n";
-        std::cout << " 0. Сменить пользователя / Выход в главное меню\n";
+        if (adminInUserMode) {
+            std::cout << " 0. Вернуться в панель администратора\n";
+        } else {
+            std::cout << " 0. Сменить пользователя / Выход в главное меню\n";
+        }
         std::cout << "------------------------------------------------------\n";
 
-        int choice = InputValidator::readInt("Выберите пункт меню [0-7]: ", 0, 7); InputValidator::clearScreen();
+        int choice = InputValidator::readInt("Выберите пункт меню [0-7]: ", 0, 7);
+        InputValidator::clearScreen();
         switch (choice) {
             case 1: menuManageAccounts(); break;
             case 2: menuManageIncome(); break;
@@ -150,7 +161,13 @@ namespace ZenMoneyApp {
             case 5: menuReports(); break;
             case 6: menuViewCategories(); break;
             case 7: menuUserProfile(); break;
-            case 0: currentUser = nullptr; break;
+            case 0:
+                if (adminInUserMode) {
+                    adminInUserMode = false;
+                } else {
+                    currentUser = nullptr;
+                }
+                break;
         }
     }
 
@@ -168,18 +185,21 @@ namespace ZenMoneyApp {
         std::cout << " 0. Сменить пользователя / Выход в главное меню\n";
         std::cout << "------------------------------------------------------\n";
 
-        int choice = InputValidator::readInt("Выберите пункт меню [0-5]: ", 0, 5); InputValidator::clearScreen();
+        int choice = InputValidator::readInt("Выберите пункт меню [0-5]: ", 0, 5);
+        InputValidator::clearScreen();
         switch (choice) {
             case 1: adminManageUsers(); break;
             case 2: adminManageCategories(); break;
             case 3: adminViewAllTransactions(); break;
             case 4: adminSystemStats(); break;
-            case 5: showUserMenu(); break;
-            case 0: currentUser = nullptr; break;
+            case 5: adminInUserMode = true; break;
+            case 0:
+                adminInUserMode = false;
+                currentUser = nullptr;
+                break;
         }
     }
 
-    // ==================== УПРАВЛЕНИЕ СЧЕТАМИ ====================
     void FinanceSystem::menuManageAccounts() {
         while (true) {
             InputValidator::clearScreen();
@@ -204,6 +224,21 @@ namespace ZenMoneyApp {
                     });
                 }
                 tbl.print();
+                std::cout << "Итого по валютам: ";
+                bool firstCurr = true;
+                for (const std::string c : { "BYN", "USD", "EUR", "RUB" }) {
+                    double tot = accountManager.getTotalBalanceByCurrency(currentUser->getUserId(), c);
+                    bool hasThisCurr = false;
+                    for (const auto& a : accounts) {
+                        if (a->getCurrency() == c) { hasThisCurr = true; break; }
+                    }
+                    if (hasThisCurr || tot != 0.0) {
+                        if (!firstCurr) std::cout << " | ";
+                        std::cout << std::fixed << std::setprecision(2) << tot << " " << c;
+                        firstCurr = false;
+                    }
+                }
+                std::cout << "\n";
             }
 
             std::cout << "\nДействия: 1 - Добавить счет | 2 - Редактировать счет | 3 - Межсчетный перевод | 4 - Удалить счет | 0 - Назад\n";
@@ -218,6 +253,17 @@ namespace ZenMoneyApp {
                 int accId = InputValidator::readInt("Введите ID удаляемого счета: ");
                 auto acc = accountManager.findById(accId);
                 if (acc && acc->getUserId() == currentUser->getUserId()) {
+                    if (transactionManager.hasAccountTransactions(accId)) {
+                        std::cout << "[!] К этому счету привязаны финансовые транзакции.\n";
+                        std::cout << "Удалить счет вместе со всеми связанными транзакциями? (1 - Да, 0 - Отмена): ";
+                        int confirmDel = InputValidator::readInt("", 0, 1);
+                        if (confirmDel == 0) {
+                            std::cout << "Удаление отменено.\n";
+                            InputValidator::pauseConsole();
+                            continue;
+                        }
+                        transactionManager.deleteAccountTransactions(accId);
+                    }
                     accountManager.deleteAccount(accId);
                     std::cout << "[OK] Счет успешно удален.\n";
                 } else {
@@ -260,9 +306,13 @@ namespace ZenMoneyApp {
         double bal = InputValidator::readDouble("Начальный остаток средств: ", 0.0);
         std::string curr = InputValidator::readString("Валюта (BYN / RUB / USD / EUR) [по умолчанию BYN]: ", true);
         if (curr.empty()) curr = "BYN";
+        std::transform(curr.begin(), curr.end(), curr.begin(), [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
         std::string notes = InputValidator::readString("Примечание / банк: ", true);
 
         try {
+            if (curr != "BYN" && curr != "RUB" && curr != "USD" && curr != "EUR") {
+                throw ValidationException("Неподдерживаемая валюта «" + curr + "». Допустимые: BYN, RUB, USD, EUR.");
+            }
             auto acc = accountManager.createAccount(currentUser->getUserId(), name, type, bal, curr, notes);
             std::cout << "[OK] Счет «" << acc->getAccountName() << "» успешно создан с ID=" << acc->getAccountId() << "!\n";
         } catch (const FinanceException& ex) {
@@ -296,28 +346,28 @@ namespace ZenMoneyApp {
         InputValidator::pauseConsole();
     }
 
-    // ==================== УЧЕТ ДОХОДОВ ====================
     void FinanceSystem::menuManageIncome() {
         while (true) {
             InputValidator::clearScreen();
             std::cout << "\n--- ЖУРНАЛ ДОХОДОВ ---\n";
             auto allTx = transactionManager.getUserTransactions(currentUser->getUserId());
 
-            ConsoleTable tbl({ "ID", "Дата", "Сумма (BYN)", "Счет", "Категория", "Источник", "Описание" });
+            ConsoleTable tbl({ "ID", "Дата", "Сумма", "Счет", "Категория", "Источник", "Описание" });
             int incCount = 0;
-            double sumInc = 0.0;
+            std::map<std::string, double> sumIncByCurr;
 
             for (const auto& tx : allTx) {
                 auto inc = std::dynamic_pointer_cast<Income>(tx);
                 if (inc) {
                     incCount++;
-                    sumInc += inc->getAmount();
                     auto acc = accountManager.findById(inc->getAccountId());
                     std::string accName = acc ? acc->getAccountName() : ("ID=" + std::to_string(inc->getAccountId()));
+                    std::string curr = acc ? acc->getCurrency() : "BYN";
+                    sumIncByCurr[curr] += inc->getAmount();
                     std::string catName = categoryManager.getCategoryName(inc->getCategoryId());
 
                     std::ostringstream sAmt;
-                    sAmt << std::fixed << std::setprecision(2) << inc->getAmount();
+                    sAmt << std::fixed << std::setprecision(2) << inc->getAmount() << " " << curr;
 
                     tbl.addRow({
                         std::to_string(inc->getIncomeId()),
@@ -335,8 +385,14 @@ namespace ZenMoneyApp {
                 std::cout << "Записей о доходах пока нет.\n";
             } else {
                 tbl.print();
-                std::cout << "Всего поступлений: " << incCount
-                          << " на общую сумму " << std::fixed << std::setprecision(2) << sumInc << " BYN\n";
+                std::cout << "Всего поступлений: " << incCount << " на общую сумму ";
+                bool firstC = true;
+                for (const auto& kv : sumIncByCurr) {
+                    if (!firstC) std::cout << ", ";
+                    std::cout << std::fixed << std::setprecision(2) << kv.second << " " << kv.first;
+                    firstC = false;
+                }
+                std::cout << "\n";
             }
 
             std::cout << "\nДействия:\n"
@@ -445,6 +501,11 @@ namespace ZenMoneyApp {
         } else if (mode == 3) {
             std::string sDate = InputValidator::readDate("Начальная дата (ДД.ММ.ГГГГ)");
             std::string eDate = InputValidator::readDate("Конечная дата (ДД.ММ.ГГГГ)");
+            if (!InputValidator::isDateLessOrEqual(sDate, eDate)) {
+                std::cout << "\n[!] Дата начала периода не может быть позже даты окончания!\n";
+                InputValidator::pauseConsole();
+                return;
+            }
             filtered = transactionManager.filterByDateRange(currentUser->getUserId(), sDate, eDate);
         } else if (mode == 4) {
             for (const auto& c : categoryManager.getIncomeCategories()) {
@@ -458,7 +519,7 @@ namespace ZenMoneyApp {
             filtered = transactionManager.filterByAmountRange(currentUser->getUserId(), minA, maxA);
         }
 
-        ConsoleTable tbl({ "ID", "Дата", "Сумма (BYN)", "Счет", "Категория", "Источник", "Описание" });
+        ConsoleTable tbl({ "ID", "Дата", "Сумма", "Счет", "Категория", "Источник", "Описание" });
         int count = 0;
         for (const auto& tx : filtered) {
             auto inc = std::dynamic_pointer_cast<Income>(tx);
@@ -466,8 +527,9 @@ namespace ZenMoneyApp {
                 count++;
                 auto acc = accountManager.findById(inc->getAccountId());
                 std::string accName = acc ? acc->getAccountName() : ("ID=" + std::to_string(inc->getAccountId()));
+                std::string curr = acc ? acc->getCurrency() : "BYN";
                 std::ostringstream sAmt;
-                sAmt << std::fixed << std::setprecision(2) << inc->getAmount();
+                sAmt << std::fixed << std::setprecision(2) << inc->getAmount() << " " << curr;
                 tbl.addRow({
                     std::to_string(inc->getIncomeId()),
                     inc->getDate(),
@@ -536,7 +598,6 @@ namespace ZenMoneyApp {
                 currentUser->getUserId(), accId, catId, amount, date, source, desc
             );
 
-            // [ТЗ 3 (A3.2.2)]: Добавление с пересчетом баланса счета
             transactionManager.addTransaction(income, targetAcc);
             accountManager.save();
 
@@ -550,28 +611,28 @@ namespace ZenMoneyApp {
         InputValidator::pauseConsole();
     }
 
-    // ==================== УЧЕТ РАСХОДОВ ====================
     void FinanceSystem::menuManageExpense() {
         while (true) {
             InputValidator::clearScreen();
             std::cout << "\n--- ЖУРНАЛ РАСХОДОВ ---\n";
             auto allTx = transactionManager.getUserTransactions(currentUser->getUserId());
 
-            ConsoleTable tbl({ "ID", "Дата", "Сумма (BYN)", "Счет", "Категория", "Магазин/Получатель", "Метод", "Описание" });
+            ConsoleTable tbl({ "ID", "Дата", "Сумма", "Счет", "Категория", "Магазин/Получатель", "Метод", "Описание" });
             int expCount = 0;
-            double sumExp = 0.0;
+            std::map<std::string, double> sumExpByCurr;
 
             for (const auto& tx : allTx) {
                 auto exp = std::dynamic_pointer_cast<Expense>(tx);
                 if (exp) {
                     expCount++;
-                    sumExp += exp->getAmount();
                     auto acc = accountManager.findById(exp->getAccountId());
                     std::string accName = acc ? acc->getAccountName() : ("ID=" + std::to_string(exp->getAccountId()));
+                    std::string curr = acc ? acc->getCurrency() : "BYN";
+                    sumExpByCurr[curr] += exp->getAmount();
                     std::string catName = categoryManager.getCategoryName(exp->getCategoryId());
 
                     std::ostringstream sAmt;
-                    sAmt << std::fixed << std::setprecision(2) << exp->getAmount();
+                    sAmt << std::fixed << std::setprecision(2) << exp->getAmount() << " " << curr;
 
                     tbl.addRow({
                         std::to_string(exp->getExpenseId()),
@@ -590,8 +651,14 @@ namespace ZenMoneyApp {
                 std::cout << "Записей о расходах пока нет.\n";
             } else {
                 tbl.print();
-                std::cout << "Всего расходов: " << expCount
-                          << " на общую сумму " << std::fixed << std::setprecision(2) << sumExp << " BYN\n";
+                std::cout << "Всего расходов: " << expCount << " на общую сумму ";
+                bool firstC = true;
+                for (const auto& kv : sumExpByCurr) {
+                    if (!firstC) std::cout << ", ";
+                    std::cout << std::fixed << std::setprecision(2) << kv.second << " " << kv.first;
+                    firstC = false;
+                }
+                std::cout << "\n";
             }
 
             std::cout << "\nДействия:\n"
@@ -665,7 +732,7 @@ namespace ZenMoneyApp {
                 throw InsufficientFundsException(acc->getBalance() + exp->getAmount(), newAmt);
             }
 
-            // [ТЗ 3 (A3.2.1)]: Проверка соблюдения лимита активного бюджета при редактировании расхода
+            // Проверка лимита активного бюджета при редактировании расхода
             auto activeBudget = budgetManager.getActiveBudget(currentUser->getUserId());
             std::string bStart = activeBudget ? activeBudget->getStartDate() : "";
             std::string bEnd = activeBudget ? activeBudget->getEndDate() : "";
@@ -726,6 +793,11 @@ namespace ZenMoneyApp {
         } else if (mode == 3) {
             std::string sDate = InputValidator::readDate("Начальная дата (ДД.ММ.ГГГГ)");
             std::string eDate = InputValidator::readDate("Конечная дата (ДД.ММ.ГГГГ)");
+            if (!InputValidator::isDateLessOrEqual(sDate, eDate)) {
+                std::cout << "\n[!] Дата начала периода не может быть позже даты окончания!\n";
+                InputValidator::pauseConsole();
+                return;
+            }
             filtered = transactionManager.filterByDateRange(currentUser->getUserId(), sDate, eDate);
         } else if (mode == 4) {
             for (const auto& c : categoryManager.getExpenseCategories()) {
@@ -739,7 +811,7 @@ namespace ZenMoneyApp {
             filtered = transactionManager.filterByAmountRange(currentUser->getUserId(), minA, maxA);
         }
 
-        ConsoleTable tbl({ "ID", "Дата", "Сумма (BYN)", "Счет", "Категория", "Магазин/Получатель", "Метод", "Описание" });
+        ConsoleTable tbl({ "ID", "Дата", "Сумма", "Счет", "Категория", "Магазин/Получатель", "Метод", "Описание" });
         int count = 0;
         for (const auto& tx : filtered) {
             auto exp = std::dynamic_pointer_cast<Expense>(tx);
@@ -747,8 +819,9 @@ namespace ZenMoneyApp {
                 count++;
                 auto acc = accountManager.findById(exp->getAccountId());
                 std::string accName = acc ? acc->getAccountName() : ("ID=" + std::to_string(exp->getAccountId()));
+                std::string curr = acc ? acc->getCurrency() : "BYN";
                 std::ostringstream sAmt;
-                sAmt << std::fixed << std::setprecision(2) << exp->getAmount();
+                sAmt << std::fixed << std::setprecision(2) << exp->getAmount() << " " << curr;
                 tbl.addRow({
                     std::to_string(exp->getExpenseId()),
                     exp->getDate(),
@@ -811,7 +884,6 @@ namespace ZenMoneyApp {
         double amount = InputValidator::readDouble("Сумма расхода: ", 0.01);
 
         try {
-            // [ТЗ 3 (A1.2)]: Проверка баланса перед подтверждением ввода
             if (targetAcc->getBalance() < amount) {
                 throw InsufficientFundsException(targetAcc->getBalance(), amount);
             }
@@ -822,7 +894,7 @@ namespace ZenMoneyApp {
             if (payMethod.empty()) payMethod = "Карта";
             std::string desc = InputValidator::readString("Описание: ", true);
 
-            // [ТЗ 3 (A3.2.1)]: Автоматический мониторинг соблюдения лимитов категорий за период активного бюджета
+            // Проверка лимита категории в рамках активного бюджета
             auto activeBudget = budgetManager.getActiveBudget(currentUser->getUserId());
             std::string bStart = activeBudget ? activeBudget->getStartDate() : "";
             std::string bEnd = activeBudget ? activeBudget->getEndDate() : "";
@@ -848,7 +920,6 @@ namespace ZenMoneyApp {
                 currentUser->getUserId(), accId, catId, amount, date, merchant, payMethod, desc
             );
 
-            // [ТЗ 3 (A3.2.2)]: Списание средств с автоматическим пересчетом остатка счета
             transactionManager.addTransaction(expense, targetAcc);
             accountManager.save();
 
@@ -862,7 +933,6 @@ namespace ZenMoneyApp {
         InputValidator::pauseConsole();
     }
 
-    // ==================== УПРАВЛЕНИЕ БЮДЖЕТОМ ====================
     void FinanceSystem::menuManageBudget() {
         while (true) {
             InputValidator::clearScreen();
@@ -895,8 +965,8 @@ namespace ZenMoneyApp {
 
                         std::ostringstream sLim, sSp, sRem;
                         sLim << std::fixed << std::setprecision(2) << l->getLimitAmount();
-                        sSp << spent;
-                        sRem << remaining;
+                        sSp << std::fixed << std::setprecision(2) << spent;
+                        sRem << std::fixed << std::setprecision(2) << remaining;
 
                         limTbl.addRow({
                             std::to_string(l->getLimitId()),
@@ -950,7 +1020,7 @@ namespace ZenMoneyApp {
 
     void FinanceSystem::menuMonitorBudget() {
         InputValidator::clearScreen();
-        std::cout << "\n--- МОНИТОРИНГ ИСПОЛНЕНИЯ БЮДЖЕТА (A3.2.1) ---\n";
+        std::cout << "\n--- МОНИТОРИНГ ИСПОЛНЕНИЯ БЮДЖЕТА ---\n";
         auto activeBudget = budgetManager.getActiveBudget(currentUser->getUserId());
         if (!activeBudget) {
             std::cout << "[!] Активный бюджет не утвержден.\n";
@@ -982,7 +1052,7 @@ namespace ZenMoneyApp {
 
     void FinanceSystem::menuCreateBudget() {
         InputValidator::clearScreen();
-        std::cout << "\n--- ФОРМИРОВАНИЕ И УТВЕРЖДЕНИЕ БЮДЖЕТНОГО ПЛАНА (A3.1) ---\n";
+        std::cout << "\n--- ФОРМИРОВАНИЕ И УТВЕРЖДЕНИЕ БЮДЖЕТНОГО ПЛАНА ---\n";
         std::string start = InputValidator::readDate("Дата начала бюджетного периода (ДД.ММ.ГГГГ)");
         std::string end = InputValidator::readDate("Дата окончания бюджетного периода (ДД.ММ.ГГГГ)");
         double plannedIncome = InputValidator::readDouble("Ожидаемый суммарный объем доходов (BYN): ", 0.0);
@@ -1035,7 +1105,6 @@ namespace ZenMoneyApp {
         InputValidator::pauseConsole();
     }
 
-    // ==================== АНАЛИТИЧЕСКИЕ ОТЧЕТЫ ====================
     void FinanceSystem::menuReports() {
         while (true) {
             InputValidator::clearScreen();
@@ -1054,10 +1123,14 @@ namespace ZenMoneyApp {
             } else if (act == 2) {
                 std::string start = InputValidator::readDate("Начало периода (ДД.ММ.ГГГГ)");
                 std::string end = InputValidator::readDate("Конец периода (ДД.ММ.ГГГГ)");
-                auto rep = reportManager.generateExpenseStructureReport(
-                    currentUser->getUserId(), start, end, transactionManager, categoryManager
-                );
-                std::cout << rep->getReportData();
+                try {
+                    auto rep = reportManager.generateExpenseStructureReport(
+                        currentUser->getUserId(), start, end, transactionManager, categoryManager
+                    );
+                    std::cout << rep->getReportData();
+                } catch (const FinanceException& ex) {
+                    std::cout << "\n" << ex.what() << "\n";
+                }
                 InputValidator::pauseConsole();
             } else if (act == 3) {
                 auto reports = reportManager.getUserReports(currentUser->getUserId());
@@ -1103,10 +1176,17 @@ namespace ZenMoneyApp {
         auto activeBudget = budgetManager.getActiveBudget(currentUser->getUserId());
         int bId = activeBudget ? activeBudget->getBudgetId() : 0;
 
-        auto rep = reportManager.generateSummaryReport(
-            currentUser->getUserId(), bId, start, end,
-            transactionManager, categoryManager, budgetManager
-        );
+        std::shared_ptr<Report> rep;
+        try {
+            rep = reportManager.generateSummaryReport(
+                currentUser->getUserId(), bId, start, end,
+                transactionManager, categoryManager, budgetManager
+            );
+        } catch (const FinanceException& ex) {
+            std::cout << "\n" << ex.what() << "\n";
+            InputValidator::pauseConsole();
+            return;
+        }
 
         std::cout << rep->getReportData();
 
@@ -1174,7 +1254,6 @@ namespace ZenMoneyApp {
         InputValidator::pauseConsole();
     }
 
-    // ==================== АДМИНИСТРАТИВНЫЕ ФУНКЦИИ ====================
     void FinanceSystem::adminManageUsers() {
         while (true) {
             InputValidator::clearScreen();
@@ -1197,10 +1276,14 @@ namespace ZenMoneyApp {
             if (act == 1) {
                 int uId = InputValidator::readInt("Введите ID пользователя: ");
                 std::string newRole = InputValidator::readString("Новая роль (Admin / User): ");
-                if (userManager.updateUserRole(uId, newRole)) {
-                    std::cout << "[OK] Роль успешно обновлена.\n";
-                } else {
-                    std::cout << "[!] Пользователь не найден.\n";
+                try {
+                    if (userManager.updateUserRole(uId, newRole)) {
+                        std::cout << "[OK] Роль успешно обновлена.\n";
+                    } else {
+                        std::cout << "[!] Пользователь не найден.\n";
+                    }
+                } catch (const FinanceException& ex) {
+                    std::cout << "\n" << ex.what() << "\n";
                 }
                 InputValidator::pauseConsole();
             } else if (act == 2) {
@@ -1275,14 +1358,19 @@ namespace ZenMoneyApp {
                 InputValidator::pauseConsole();
             } else if (act == 2) {
                 int cId = InputValidator::readInt("Введите ID категории: ");
-                std::string name = InputValidator::readString("Новое название: ");
-                std::string icon = InputValidator::readString("Новая иконка: ");
-                std::string desc = InputValidator::readString("Новое описание: ");
-
-                if (categoryManager.updateCategory(cId, name, icon, desc)) {
-                    std::cout << "[OK] Категория обновлена.\n";
-                } else {
+                auto cat = categoryManager.findById(cId);
+                if (!cat) {
                     std::cout << "[!] Категория не найдена.\n";
+                } else {
+                    std::string name = InputValidator::readString("Новое название [" + cat->getCategoryName() + "] (Enter - оставить): ", true);
+                    std::string icon = InputValidator::readString("Новая иконка [" + cat->getIcon() + "] (Enter - оставить): ", true);
+                    std::string desc = InputValidator::readString("Новое описание [" + cat->getDescription() + "] (Enter - оставить): ", true);
+
+                    if (categoryManager.updateCategory(cId, name, icon, desc)) {
+                        std::cout << "[OK] Категория обновлена.\n";
+                    } else {
+                        std::cout << "[!] Не удалось обновить категорию.\n";
+                    }
                 }
                 InputValidator::pauseConsole();
             } else if (act == 3) {
@@ -1340,4 +1428,4 @@ namespace ZenMoneyApp {
         InputValidator::pauseConsole();
     }
 
-} // namespace ZenMoneyApp
+}

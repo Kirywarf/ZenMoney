@@ -12,10 +12,6 @@
 
 namespace ZenMoneyApp {
 
-    // ========================================================================
-    // 1. СОБСТВЕННЫЕ КЛАССЫ ИСКЛЮЧЕНИЙ
-    // ========================================================================
-
     FinanceException::FinanceException(const std::string& msg)
         : message(msg) {}
 
@@ -61,12 +57,7 @@ namespace ZenMoneyApp {
         message = oss.str();
     }
 
-    // ========================================================================
-    // 2. ВАЛИДАЦИЯ ВВОДА, ДАТЫ И ШИФРОВАНИЕ (InputValidator)
-    // ========================================================================
-
     bool InputValidator::isValidDate(const std::string& dateStr) {
-        // Формат: ДД.ММ.ГГГГ (строго 10 символов)
         if (dateStr.length() != 10) return false;
         if (dateStr[2] != '.' || dateStr[5] != '.') return false;
 
@@ -136,7 +127,6 @@ namespace ZenMoneyApp {
         return d1 < d2;
     }
 
-    // [ТЗ 3]: Шифрование пароля методом XOR с маской и шестнадцатеричным представлением
     std::string InputValidator::encryptPassword(const std::string& rawPassword) {
         static const std::string salt = "ZenMoney_Secret_Key_2026";
         std::string hexResult = "";
@@ -213,7 +203,6 @@ namespace ZenMoneyApp {
             if (!std::getline(std::cin, s)) {
                 throw ValidationException("Поток ввода завершен!");
             }
-            // Удаление пробелов по краям
             size_t start = s.find_first_not_of(" \t\r\n");
             size_t end = s.find_last_not_of(" \t\r\n");
             if (start == std::string::npos) {
@@ -222,7 +211,7 @@ namespace ZenMoneyApp {
                 s = s.substr(start, end - start + 1);
             }
 
-            // Символ '|' - разделитель полей в файлах данных
+            // Символ '|' зарезервирован под разделитель полей в файлах данных
             std::replace(s.begin(), s.end(), '|', '/');
 
             if (!s.empty() || allowEmpty) {
@@ -241,7 +230,6 @@ namespace ZenMoneyApp {
                 throw ValidationException("Поток ввода завершен!");
             }
 
-            // Удаление пробелов
             size_t start = input.find_first_not_of(" \t\r\n");
             size_t end = input.find_last_not_of(" \t\r\n");
             if (start == std::string::npos) {
@@ -277,15 +265,10 @@ namespace ZenMoneyApp {
 #endif
     }
 
-    // ========================================================================
-    // 3. ФОРМАТИРОВАННЫЙ ВЫВОД ТАБЛИЦ (ConsoleTable)
-    // ========================================================================
-
     size_t ConsoleTable::utf8Length(const std::string& str) {
         size_t len = 0;
         for (size_t i = 0; i < str.length(); ++i) {
             unsigned char c = static_cast<unsigned char>(str[i]);
-            // Не считаем continuation bytes в UTF-8 (10xxxxxx)
             if ((c & 0xC0) != 0x80) {
                 len++;
             }
@@ -323,7 +306,6 @@ namespace ZenMoneyApp {
 
         printSeparator(os);
 
-        // Заголовок
         os << "|";
         for (size_t i = 0; i < headers.size(); ++i) {
             int pad = colWidths[i] - static_cast<int>(utf8Length(headers[i]));
@@ -333,7 +315,6 @@ namespace ZenMoneyApp {
 
         printSeparator(os);
 
-        // Строки
         for (const auto& row : rows) {
             os << "|";
             for (size_t i = 0; i < colWidths.size(); ++i) {
@@ -354,4 +335,4 @@ namespace ZenMoneyApp {
         }
     }
 
-} // namespace ZenMoneyApp
+}

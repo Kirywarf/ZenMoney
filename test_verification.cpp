@@ -7,33 +7,32 @@
 #include <iostream>
 #include <cassert>
 #include <filesystem>
+#include <fstream>
 
 using namespace ZenMoneyApp;
 
 void runAutomatedTests() {
     std::cout << ">>> Запуск автоматизированного тестирования системы ZenMoneyApp...\n";
 
-    // 1. Тестирование User и динамической памяти (Правило трех)
+    // 1. Динамическая память в User (копирование и присваивание)
     {
         std::cout << " [1/10] Тест динамического выделения памяти в User...";
         User u1(101, "test_user", "hash123", "Иванов Иван", "+375291112233", "User", "Динамическая заметка 1");
         assert(u1.getNotes() == "Динамическая заметка 1");
 
-        // Конструктор копирования (глубокая копия)
         User u2 = u1;
         assert(u2.getNotes() == "Динамическая заметка 1");
         u2.setNotes("Измененная заметка");
         assert(u1.getNotes() == "Динамическая заметка 1");
         assert(u2.getNotes() == "Измененная заметка");
 
-        // Оператор присваивания
         User u3;
         u3 = u2;
         assert(u3.getNotes() == "Измененная заметка");
         std::cout << " OK!\n";
     }
 
-    // 2. Тестирование шифрования паролей
+    // 2. Шифрование паролей
     {
         std::cout << " [2/10] Тест шифрования паролей (XOR + hex)...";
         std::string rawPass = "MySecurePass2026!";
@@ -44,7 +43,7 @@ void runAutomatedTests() {
         std::cout << " OK!\n";
     }
 
-    // 3. Тестирование Account и перегрузки операторов (+, -, +=, -=)
+    // 3. Account и перегрузка операторов
     {
         std::cout << " [3/10] Тест Account и перегрузки операторов...";
         Account acc(201, 101, "Зарплатная карта", "Карта", 500.0, "BYN", "18.10.2026", "Тестовый счет");
@@ -60,16 +59,31 @@ void runAutomatedTests() {
         assert(acc2.getBalance() == 700.0);
         assert(acc.getBalance() == 600.0);
 
-        // Проверка исключения при овердрафте
         bool exceptionCaught = false;
         try {
-            acc -= 1000.0; // превышает 600.0
+            acc -= 1000.0;
         } catch (const InsufficientFundsException&) {
             exceptionCaught = true;
         }
         assert(exceptionCaught);
 
-        // Проверка запрета межсчетного перевода между разными валютами
+        bool negOpCaught = false;
+        try {
+            acc += -50.0;
+        } catch (const ValidationException&) {
+            negOpCaught = true;
+        }
+        assert(negOpCaught);
+
+        bool negPlusCaught = false;
+        try {
+            Account accErr = acc + (-10.0);
+            (void)accErr;
+        } catch (const ValidationException&) {
+            negPlusCaught = true;
+        }
+        assert(negPlusCaught);
+
         AccountManager accMgr("data/test_acc.txt");
         auto accByn = accMgr.createAccount(101, "Карта BYN", "Карта", 500.0, "BYN");
         auto accUsd = accMgr.createAccount(101, "Карта USD", "Карта", 100.0, "USD");
@@ -84,7 +98,7 @@ void runAutomatedTests() {
         std::cout << " OK!\n";
     }
 
-    // 4. Тестирование иерархии наследования (Record -> Transaction -> Income / Expense)
+    // 4. Полиморфизм и иерархия Record -> Transaction -> Income / Expense
     {
         std::cout << " [4/10] Тест полиморфизма и 3 уровней наследования...";
         std::shared_ptr<Account> acc = std::make_shared<Account>(202, 101, "Кошелек", "Наличные", 300.0, "BYN", "18.10.2026", "");
@@ -99,14 +113,12 @@ void runAutomatedTests() {
         assert(txIncome->getType() == "Income");
         assert(txExpense->getType() == "Expense");
 
-        // Полиморфное проведение транзакций
         txIncome->apply(acc);
-        assert(acc->getBalance() == 500.0); // 300 + 200
+        assert(acc->getBalance() == 500.0);
 
         txExpense->apply(acc);
-        assert(acc->getBalance() == 420.0); // 500 - 80
+        assert(acc->getBalance() == 420.0);
 
-        // Откат
         txExpense->rollback(acc);
         assert(acc->getBalance() == 500.0);
 
@@ -115,12 +127,12 @@ void runAutomatedTests() {
         std::cout << " OK!\n";
     }
 
-    // 5. Тестирование валидации дат
+    // 5. Валидация дат
     {
         std::cout << " [5/10] Тест валидации дат ДД.ММ.ГГГГ...";
         assert(InputValidator::isValidDate("18.10.2026") == true);
-        assert(InputValidator::isValidDate("29.02.2024") == true); // високосный
-        assert(InputValidator::isValidDate("29.02.2025") == false); // не високосный
+        assert(InputValidator::isValidDate("29.02.2024") == true);
+        assert(InputValidator::isValidDate("29.02.2025") == false);
         assert(InputValidator::isValidDate("32.01.2026") == false);
         assert(InputValidator::isValidDate("10/10/2026") == false);
         assert(InputValidator::isValidDate("не_дата") == false);
@@ -128,10 +140,9 @@ void runAutomatedTests() {
         std::cout << " OK!\n";
     }
 
-    // 6. Тестирование TransactionManager и проверки баланса перед списанием
+    // 6. TransactionManager и контроль баланса
     {
         std::cout << " [6/10] Тест TransactionManager (контроль баланса)...";
-        // Временные файлы для теста
         std::string testTxFile = "data/test_tx.txt";
         TransactionManager txMgr(testTxFile);
 
@@ -140,7 +151,6 @@ void runAutomatedTests() {
         txMgr.addTransaction(exp1, acc);
         assert(acc->getBalance() == 50.0);
 
-        // Попытка списания 70 при балансе 50 -> InsufficientFundsException
         auto expTooMuch = TransactionFactory::createExpense(101, 301, 2, 70.0, "18.10.2026", "Магазин", "Карта", "Овердрафт");
         bool caught = false;
         try {
@@ -149,41 +159,38 @@ void runAutomatedTests() {
             caught = true;
         }
         assert(caught);
-        assert(acc->getBalance() == 50.0); // Баланс не изменился
+        assert(acc->getBalance() == 50.0);
         std::cout << " OK!\n";
     }
 
-    // 7. Тестирование BudgetManager и контроля лимитов категорий (A3.2.1)
+    // 7. BudgetManager и контроль лимитов категорий
     {
         std::cout << " [7/10] Тест BudgetManager (контроль лимита A3.2.1)...";
         BudgetManager bMgr("data/test_budgets.txt", "data/test_limits.txt");
         auto b = bMgr.createBudget(101, "01.10.2026", "31.10.2026", 2000.0, 1500.0, "Активный", "Тест");
         assert(b != nullptr);
 
-        // Устанавливаем лимит на категорию 2 ("Продукты питания") = 300 BYN
         auto lim = bMgr.setCategoryLimit(b->getBudgetId(), 2, 300.0, "Лимит на еду");
         assert(lim->getLimitAmount() == 300.0);
 
         std::string warning;
-        // Расход 100 при лимите 300 -> норма
         bool ok = bMgr.checkLimit(101, 2, 100.0, 0.0, warning);
         assert(ok == true);
         assert(warning.empty());
 
-        // Расход 250 при уже потраченных 100 -> сумма 350 > 300 -> предупреждение!
         ok = bMgr.checkLimit(101, 2, 250.0, 100.0, warning);
         assert(ok == false);
         assert(!warning.empty());
         std::cout << " OK!\n";
     }
 
-    // 8. Тестирование шаблонного DataStorage и сортировки/фильтрации
+    // 8. DataStorage: фильтрация, сортировка, загрузка с пустыми строками
     {
         std::cout << " [8/10] Тест шаблона DataStorage<Category> и фильтрации...";
         DataStorage<Category> catStore;
-        catStore.add(std::make_shared<Category>(1, "Продукты", "Expense", "🛒", "Еда"));
-        catStore.add(std::make_shared<Category>(2, "Зарплата", "Income", "💼", "Доход"));
-        catStore.add(std::make_shared<Category>(3, "Транспорт", "Expense", "🚗", "Авто"));
+        catStore.add(std::make_shared<Category>(1, "Продукты", "Expense", "[Еда]", "Еда"));
+        catStore.add(std::make_shared<Category>(2, "Зарплата", "Income", "[ЗП]", "Доход"));
+        catStore.add(std::make_shared<Category>(3, "Транспорт", "Expense", "[Авт]", "Авто"));
 
         auto expenses = catStore.filter([](const std::shared_ptr<Category>& c) {
             return c && c->isExpense();
@@ -195,11 +202,10 @@ void runAutomatedTests() {
         });
         assert(catStore.getAll()[0]->getCategoryName() == "Зарплата");
 
-        // Проверка устойчивости loadFromFile к пустым строкам в файле
         std::string emptyLinesFile = "data/test_empty_lines.txt";
         {
             std::ofstream ofs(emptyLinesFile);
-            ofs << "\n1|Продукты|Expense|🛒|Еда\n\n2|Зарплата|Income|💼|Доход\n\n";
+            ofs << "\n1|Продукты|Expense|[Еда]|Еда\n\n2|Зарплата|Income|[ЗП]|Доход\n\n";
         }
         DataStorage<Category> loadedStore(emptyLinesFile);
         loadedStore.loadFromFile();
@@ -208,7 +214,7 @@ void runAutomatedTests() {
         std::cout << " OK!\n";
     }
 
-    // 9. Тестирование ReportManager и генерации сводного отчета
+    // 9. ReportManager, сортировка транзакций и системные категории
     {
         std::cout << " [9/10] Тест генерации отчета ReportManager...";
         CategoryManager catMgr("data/test_cat.txt");
@@ -227,19 +233,16 @@ void runAutomatedTests() {
         std::string originalText = rep->getReportData();
         assert(originalText.find("СВОДНЫЙ ФИНАНСОВЫЙ АНАЛИТИЧЕСКИЙ ОТЧЕТ") != std::string::npos);
 
-        // Проверка сохранения и повторной загрузки многострочного отчета из файла
         ReportManager repMgrReloaded("data/test_reports.txt");
         auto loadedReps = repMgrReloaded.getUserReports(101);
         assert(loadedReps.size() == 1);
         assert(loadedReps[0]->getReportData() == originalText);
 
-        // Проверка сортировки транзакций с одинаковой датой (Strict Weak Ordering)
         auto expSameDate = TransactionFactory::createExpense(101, 401, 2, 100.0, "10.10.2026", "Аптека", "Карта", "Лекарства");
         txMgr.addTransaction(expSameDate, acc);
         txMgr.sortByDate(true);
         txMgr.sortByDate(false);
 
-        // Проверка защиты системных категорий от удаления и валидации типа категории
         bool sysCatProtected = false;
         try {
             catMgr.deleteCategory(1);
@@ -250,15 +253,46 @@ void runAutomatedTests() {
 
         bool badCatTypeCaught = false;
         try {
-            catMgr.createCategory("Тест", "InvalidType", "❓", "Тест");
+            catMgr.createCategory("Тест", "InvalidType", "[?]", "Тест");
         } catch (const ValidationException&) {
             badCatTypeCaught = true;
         }
         assert(badCatTypeCaught);
+
+        bool badPeriodCaught = false;
+        try {
+            repMgr.generateSummaryReport(101, 0, "31.10.2026", "01.10.2026", txMgr, catMgr, bMgr);
+        } catch (const ValidationException&) {
+            badPeriodCaught = true;
+        }
+        assert(badPeriodCaught);
+
+        assert(txMgr.hasAccountTransactions(401) == true);
+        txMgr.deleteAccountTransactions(401);
+        assert(txMgr.hasAccountTransactions(401) == false);
+
+        UserManager uMgr("data/test_users.txt");
+        auto adminUser = uMgr.findByLogin("admin");
+        assert(adminUser != nullptr);
+        bool adminDemoteBlocked = false;
+        try {
+            uMgr.updateUserRole(adminUser->getUserId(), "User");
+        } catch (const ValidationException&) {
+            adminDemoteBlocked = true;
+        }
+        assert(adminDemoteBlocked);
+
+        bool invalidRoleBlocked = false;
+        try {
+            uMgr.updateUserRole(adminUser->getUserId(), "SuperUser");
+        } catch (const ValidationException&) {
+            invalidRoleBlocked = true;
+        }
+        assert(invalidRoleBlocked);
         std::cout << " OK!\n";
     }
 
-    // 10. Тестирование паттерна Singleton
+    // 10. Singleton FinanceSystem
     {
         std::cout << " [10/10] Тест паттерна Singleton (FinanceSystem)...";
         FinanceSystem& s1 = FinanceSystem::getInstance();
@@ -267,7 +301,6 @@ void runAutomatedTests() {
         std::cout << " OK!\n";
     }
 
-    // Очистка временных тестовых файлов
     std::filesystem::remove("data/test_tx.txt");
     std::filesystem::remove("data/test_budgets.txt");
     std::filesystem::remove("data/test_limits.txt");
@@ -276,6 +309,7 @@ void runAutomatedTests() {
     std::filesystem::remove("data/test_b2.txt");
     std::filesystem::remove("data/test_l2.txt");
     std::filesystem::remove("data/test_reports.txt");
+    std::filesystem::remove("data/test_users.txt");
 
     std::cout << "\n>>> ВСЕ 10 БЛОКОВ ТЕСТОВ УСПЕШНО ПРОЙДЕНЫ! ПОЛНОЕ СООТВЕТСТВИЕ ТЗ!\n";
 }

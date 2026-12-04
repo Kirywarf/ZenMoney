@@ -6,11 +6,12 @@
 
 namespace ZenMoneyApp {
 
-    // ========================================================================
-    // 1. Record
-    // ========================================================================
+    static void trimTrailingCR(std::string& s) {
+        if (!s.empty() && s.back() == '\r') {
+            s.pop_back();
+        }
+    }
 
-    // [ТЗ 4.10]: Инициализация статических полей класса
     int Record::nextId = 1;
     int Record::totalRecordsCreated = 0;
 
@@ -25,9 +26,7 @@ namespace ZenMoneyApp {
         totalRecordsCreated++;
     }
 
-    Record::~Record() {
-        // Виртуальный деструктор для полиморфного удаления
-    }
+    Record::~Record() = default;
 
     int Record::generateId() {
         return nextId++;
@@ -43,16 +42,14 @@ namespace ZenMoneyApp {
         return totalRecordsCreated;
     }
 
-    // [ТЗ 4.8]: Перегрузка операторов сравнения
     bool Record::operator==(const Record& other) const noexcept {
         return this->id == other.id;
     }
 
-    bool Record::operator<(const Record& other) const noexcept {
+    bool Record::operator<(const Record& other) const {
         return this->id < other.id;
     }
 
-    // [ТЗ 4.5, 4.13]: Дружественные функции для операторов потокового ввода-вывода
     std::ostream& operator<<(std::ostream& os, const Record& record) {
         record.serialize(os);
         return os;
@@ -62,10 +59,6 @@ namespace ZenMoneyApp {
         record.deserialize(is);
         return is;
     }
-
-    // ========================================================================
-    // 2. User
-    // ========================================================================
 
     User::User()
         : Record(), login(""), passwordHash(""), fullName(""), phone(""), role("User"), notes(nullptr) {
@@ -80,14 +73,12 @@ namespace ZenMoneyApp {
         setNotes(userNotes);
     }
 
-    // [ТЗ 4.11]: Конструктор копирования
     User::User(const User& other)
         : Record(other.id), login(other.login), passwordHash(other.passwordHash),
           fullName(other.fullName), phone(other.phone), role(other.role), notes(nullptr) {
         setNotes(other.getNotes());
     }
 
-    // [ТЗ 4.11]: Оператор копирующего присваивания
     User& User::operator=(const User& other) {
         if (this != &other) {
             id = other.id;
@@ -101,7 +92,6 @@ namespace ZenMoneyApp {
         return *this;
     }
 
-    // [ТЗ 4.11]: Перемещающий конструктор
     User::User(User&& other) noexcept
         : Record(other.id), login(std::move(other.login)), passwordHash(std::move(other.passwordHash)),
           fullName(std::move(other.fullName)), phone(std::move(other.phone)), role(std::move(other.role)),
@@ -109,7 +99,6 @@ namespace ZenMoneyApp {
         other.notes = nullptr;
     }
 
-    // [ТЗ 4.11]: Перемещающий оператор присваивания
     User& User::operator=(User&& other) noexcept {
         if (this != &other) {
             delete[] notes;
@@ -125,7 +114,6 @@ namespace ZenMoneyApp {
         return *this;
     }
 
-    // [ТЗ 4.11]: Деструктор
     User::~User() {
         delete[] notes;
         notes = nullptr;
@@ -136,10 +124,11 @@ namespace ZenMoneyApp {
     }
 
     void User::setNotes(const std::string& newNotes) {
-        delete[] notes;
         size_t len = newNotes.length();
-        notes = new char[len + 1];
-        std::memcpy(notes, newNotes.c_str(), len + 1);
+        char* newBuf = new char[len + 1];
+        std::memcpy(newBuf, newNotes.c_str(), len + 1);
+        delete[] notes;
+        notes = newBuf;
     }
 
     void User::serialize(std::ostream& os) const {
@@ -154,7 +143,9 @@ namespace ZenMoneyApp {
 
     void User::deserialize(std::istream& is) {
         std::string line;
-        if (!std::getline(is, line) || line.empty()) return;
+        if (!std::getline(is, line)) return;
+        trimTrailingCR(line);
+        if (line.empty()) return;
 
         std::stringstream ss(line);
         std::string idStr, userNotes;
@@ -174,10 +165,6 @@ namespace ZenMoneyApp {
         setNotes(userNotes);
     }
 
-    // ========================================================================
-    // 3. Account
-    // ========================================================================
-
     Account::Account()
         : Record(), userId(0), accountName(""), accountType("Наличные"),
           balance(0.0), currency("BYN"), createdDate(""), notes("") {}
@@ -188,14 +175,19 @@ namespace ZenMoneyApp {
         : Record(accId), userId(uId), accountName(name), accountType(type),
           balance(initBalance), currency(curr), createdDate(date), notes(accNotes) {}
 
-    // [ТЗ 4.8]: Перегрузка операторов
     Account Account::operator+(double amount) const {
+        if (!isNonNegative(amount)) {
+            throw ValidationException("Сумма пополнения не может быть отрицательной!");
+        }
         Account result = *this;
         result.balance += amount;
         return result;
     }
 
     Account Account::operator-(double amount) const {
+        if (!isNonNegative(amount)) {
+            throw ValidationException("Сумма списания не может быть отрицательной!");
+        }
         if (amount > balance) {
             throw InsufficientFundsException(balance, amount);
         }
@@ -205,11 +197,17 @@ namespace ZenMoneyApp {
     }
 
     Account& Account::operator+=(double amount) {
+        if (!isNonNegative(amount)) {
+            throw ValidationException("Сумма пополнения не может быть отрицательной!");
+        }
         this->balance += amount;
         return *this;
     }
 
     Account& Account::operator-=(double amount) {
+        if (!isNonNegative(amount)) {
+            throw ValidationException("Сумма списания не может быть отрицательной!");
+        }
         if (amount > this->balance) {
             throw InsufficientFundsException(this->balance, amount);
         }
@@ -238,7 +236,9 @@ namespace ZenMoneyApp {
 
     void Account::deserialize(std::istream& is) {
         std::string line;
-        if (!std::getline(is, line) || line.empty()) return;
+        if (!std::getline(is, line)) return;
+        trimTrailingCR(line);
+        if (line.empty()) return;
 
         std::stringstream ss(line);
         std::string idStr, uIdStr, balStr;
@@ -264,12 +264,8 @@ namespace ZenMoneyApp {
         }
     }
 
-    // ========================================================================
-    // 4. Category
-    // ========================================================================
-
     Category::Category()
-        : Record(), categoryName(""), type("Expense"), icon("🏷️"), description("") {}
+        : Record(), categoryName(""), type("Expense"), icon("[Кат]"), description("") {}
 
     Category::Category(int catId, const std::string& name, const std::string& catType,
                        const std::string& catIcon, const std::string& desc)
@@ -285,7 +281,9 @@ namespace ZenMoneyApp {
 
     void Category::deserialize(std::istream& is) {
         std::string line;
-        if (!std::getline(is, line) || line.empty()) return;
+        if (!std::getline(is, line)) return;
+        trimTrailingCR(line);
+        if (line.empty()) return;
 
         std::stringstream ss(line);
         std::string idStr;
@@ -301,10 +299,6 @@ namespace ZenMoneyApp {
             Record::updateNextId(id);
         }
     }
-
-    // ========================================================================
-    // 5. Budget
-    // ========================================================================
 
     Budget::Budget()
         : Record(), userId(0), startDate(""), endDate(""),
@@ -329,7 +323,9 @@ namespace ZenMoneyApp {
 
     void Budget::deserialize(std::istream& is) {
         std::string line;
-        if (!std::getline(is, line) || line.empty()) return;
+        if (!std::getline(is, line)) return;
+        trimTrailingCR(line);
+        if (line.empty()) return;
 
         std::stringstream ss(line);
         std::string idStr, uIdStr, incStr, budStr;
@@ -358,10 +354,6 @@ namespace ZenMoneyApp {
         }
     }
 
-    // ========================================================================
-    // 6. Limit
-    // ========================================================================
-
     Limit::Limit()
         : Record(), budgetId(0), categoryId(0), limitAmount(0.0), notes("") {}
 
@@ -378,7 +370,9 @@ namespace ZenMoneyApp {
 
     void Limit::deserialize(std::istream& is) {
         std::string line;
-        if (!std::getline(is, line) || line.empty()) return;
+        if (!std::getline(is, line)) return;
+        trimTrailingCR(line);
+        if (line.empty()) return;
 
         std::stringstream ss(line);
         std::string idStr, bIdStr, catIdStr, amtStr;
@@ -404,10 +398,6 @@ namespace ZenMoneyApp {
         }
     }
 
-    // ========================================================================
-    // 7. Transaction
-    // ========================================================================
-
     Transaction::Transaction()
         : Record(), userId(0), accountId(0), categoryId(0), amount(0.0),
           date(""), description("") {}
@@ -419,17 +409,12 @@ namespace ZenMoneyApp {
 
     Transaction::~Transaction() {}
 
-    // [ТЗ 4.8]: Сравнение транзакций (по дате или сумме)
-    bool Transaction::operator<(const Transaction& other) const noexcept {
+    bool Transaction::operator<(const Transaction& other) const {
         if (this->date != other.date) {
             return InputValidator::isDateLess(this->date, other.date);
         }
         return this->amount < other.amount;
     }
-
-    // ========================================================================
-    // 8. Income
-    // ========================================================================
 
     Income::Income()
         : Transaction(), source("") {}
@@ -464,7 +449,9 @@ namespace ZenMoneyApp {
 
     void Income::deserialize(std::istream& is) {
         std::string line;
-        if (!std::getline(is, line) || line.empty()) return;
+        if (!std::getline(is, line)) return;
+        trimTrailingCR(line);
+        if (line.empty()) return;
 
         std::stringstream ss(line);
         std::string idStr, uIdStr, accIdStr, catIdStr, amtStr;
@@ -487,10 +474,6 @@ namespace ZenMoneyApp {
         if (!catIdStr.empty()) categoryId = std::stoi(catIdStr);
         if (!amtStr.empty()) amount = std::stod(amtStr);
     }
-
-    // ========================================================================
-    // 9. Expense
-    // ========================================================================
 
     Expense::Expense()
         : Transaction(), merchant(""), paymentMethod("Карта") {}
@@ -527,7 +510,9 @@ namespace ZenMoneyApp {
 
     void Expense::deserialize(std::istream& is) {
         std::string line;
-        if (!std::getline(is, line) || line.empty()) return;
+        if (!std::getline(is, line)) return;
+        trimTrailingCR(line);
+        if (line.empty()) return;
 
         std::stringstream ss(line);
         std::string idStr, uIdStr, accIdStr, catIdStr, amtStr;
@@ -551,10 +536,6 @@ namespace ZenMoneyApp {
         if (!catIdStr.empty()) categoryId = std::stoi(catIdStr);
         if (!amtStr.empty()) amount = std::stod(amtStr);
     }
-
-    // ========================================================================
-    // 10. Report
-    // ========================================================================
 
     Report::Report()
         : Record(), userId(0), budgetId(0), reportType("сводный баланс"),
@@ -620,7 +601,9 @@ namespace ZenMoneyApp {
 
     void Report::deserialize(std::istream& is) {
         std::string line;
-        if (!std::getline(is, line) || line.empty()) return;
+        if (!std::getline(is, line)) return;
+        trimTrailingCR(line);
+        if (line.empty()) return;
 
         std::stringstream ss(line);
         std::string idStr, uIdStr, bIdStr, escapedData;
@@ -643,4 +626,4 @@ namespace ZenMoneyApp {
         if (!bIdStr.empty()) budgetId = std::stoi(bIdStr);
     }
 
-} // namespace ZenMoneyApp
+}

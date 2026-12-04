@@ -7,10 +7,6 @@
 
 namespace ZenMoneyApp {
 
-    // ========================================================================
-    // 1. UserManager
-    // ========================================================================
-
     UserManager::UserManager(const std::string& storagePath)
         : userStorage(storagePath) {
         load();
@@ -60,7 +56,7 @@ namespace ZenMoneyApp {
         }
 
         if (findByLogin(login) != nullptr) {
-            throw ValidationException("Пользователь с таким логином уже зарегистрирован в системе!");
+            throw ValidationException("Такой логин уже занят!");
         }
 
         std::string encPassword = InputValidator::encryptPassword(rawPassword);
@@ -104,8 +100,14 @@ namespace ZenMoneyApp {
     }
 
     bool UserManager::updateUserRole(int userId, const std::string& newRole) {
+        if (newRole != "Admin" && newRole != "User") {
+            throw ValidationException("Недопустимая роль. Допустимые значения: Admin или User.");
+        }
         auto user = findById(userId);
         if (!user) return false;
+        if (user->getLogin() == "admin" && newRole != "Admin") {
+            throw ValidationException("Нельзя понизить роль встроенного главного администратора 'admin'.");
+        }
         user->setRole(newRole);
         save();
         return true;
@@ -121,10 +123,6 @@ namespace ZenMoneyApp {
         save();
         return true;
     }
-
-    // ========================================================================
-    // 2. AccountManager
-    // ========================================================================
 
     AccountManager::AccountManager(const std::string& storagePath)
         : accountStorage(storagePath) {
@@ -210,8 +208,7 @@ namespace ZenMoneyApp {
         return true;
     }
 
-    bool AccountManager::transfer(int fromAccountId, int toAccountId, double amount, const std::string& note) {
-        (void)note; // Использование аргумента для совместимости с интерфейсом заметок
+    bool AccountManager::transfer(int fromAccountId, int toAccountId, double amount, const std::string&) {
         if (fromAccountId == toAccountId) {
             throw ValidationException("Нельзя перевести средства на тот же самый счет!");
         }
@@ -233,12 +230,10 @@ namespace ZenMoneyApp {
                                       fromAcc->getCurrency() + " != " + toAcc->getCurrency() + ")!");
         }
 
-        // [ТЗ 3 (A1.2)]: Проверка достаточности баланса счета перед списанием
         if (fromAcc->getBalance() < amount) {
             throw InsufficientFundsException(fromAcc->getBalance(), amount);
         }
 
-        // Выполняем перевод через перегруженные операторы += и -=
         *fromAcc -= amount;
         *toAcc += amount;
 
@@ -257,10 +252,6 @@ namespace ZenMoneyApp {
         return total;
     }
 
-    // ========================================================================
-    // 3. CategoryManager
-    // ========================================================================
-
     CategoryManager::CategoryManager(const std::string& storagePath)
         : categoryStorage(storagePath) {
         load();
@@ -277,21 +268,21 @@ namespace ZenMoneyApp {
 
     void CategoryManager::initializeDefaultCategories() {
         if (categoryStorage.empty()) {
-            // Стандартные категории расходов (Таблица 1.1) с системными ID 1..8
-            categoryStorage.add(std::make_shared<Category>(1, "Жилище и коммунальные услуги", "Expense", "🏠", "Аренда, коммуналка, связь и интернет"));
-            categoryStorage.add(std::make_shared<Category>(2, "Продукты питания", "Expense", "🛒", "Супермаркеты, бакалея, продукты домой"));
-            categoryStorage.add(std::make_shared<Category>(3, "Транспорт и авто", "Expense", "🚗", "Общественный транспорт, такси, бензин"));
-            categoryStorage.add(std::make_shared<Category>(4, "Здоровье и медицина", "Expense", "💊", "Аптеки, врачи, анализы, фитнес"));
-            categoryStorage.add(std::make_shared<Category>(5, "Одежда и обувь", "Expense", "👕", "Покупка одежды, обуви и аксессуаров"));
-            categoryStorage.add(std::make_shared<Category>(6, "Образование и развитие", "Expense", "📚", "Курсы, книги, учебные материалы"));
-            categoryStorage.add(std::make_shared<Category>(7, "Развлечения и досуг", "Expense", "🎬", "Кино, рестораны, путешествия, хобби"));
-            categoryStorage.add(std::make_shared<Category>(8, "Прочие расходы", "Expense", "📦", "Бытовые мелочи, подарки и прочие траты"));
+            // Базовые категории расходов (ID 1..8)
+            categoryStorage.add(std::make_shared<Category>(1, "Жилище и коммунальные услуги", "Expense", "[ЖКХ]", "Аренда, коммуналка, связь и интернет"));
+            categoryStorage.add(std::make_shared<Category>(2, "Продукты питания", "Expense", "[Еда]", "Супермаркеты, бакалея, продукты домой"));
+            categoryStorage.add(std::make_shared<Category>(3, "Транспорт и авто", "Expense", "[Авт]", "Общественный транспорт, такси, бензин"));
+            categoryStorage.add(std::make_shared<Category>(4, "Здоровье и медицина", "Expense", "[Мед]", "Аптеки, врачи, анализы, фитнес"));
+            categoryStorage.add(std::make_shared<Category>(5, "Одежда и обувь", "Expense", "[Од]", "Покупка одежды, обуви и аксессуаров"));
+            categoryStorage.add(std::make_shared<Category>(6, "Образование и развитие", "Expense", "[Уч]", "Курсы, книги, учебные материалы"));
+            categoryStorage.add(std::make_shared<Category>(7, "Развлечения и досуг", "Expense", "[Дос]", "Кино, рестораны, путешествия, хобби"));
+            categoryStorage.add(std::make_shared<Category>(8, "Прочие расходы", "Expense", "[Пр-]", "Бытовые мелочи, подарки и прочие траты"));
 
-            // Стандартные категории доходов с системными ID 9..12
-            categoryStorage.add(std::make_shared<Category>(9, "Заработная плата", "Income", "💼", "Основная ежемесячная зарплата"));
-            categoryStorage.add(std::make_shared<Category>(10, "Премия и бонусы", "Income", "🎁", "Квартальные и годовые премии"));
-            categoryStorage.add(std::make_shared<Category>(11, "Инвестиционный доход", "Income", "📈", "Дивиденды, проценты по вкладам"));
-            categoryStorage.add(std::make_shared<Category>(12, "Прочие доходы", "Income", "💰", "Подработка, подарки, продажа вещей"));
+            // Базовые категории доходов (ID 9..12)
+            categoryStorage.add(std::make_shared<Category>(9, "Заработная плата", "Income", "[ЗП]", "Основная ежемесячная зарплата"));
+            categoryStorage.add(std::make_shared<Category>(10, "Премия и бонусы", "Income", "[Прем]", "Квартальные и годовые премии"));
+            categoryStorage.add(std::make_shared<Category>(11, "Инвестиционный доход", "Income", "[Инв]", "Дивиденды, проценты по вкладам"));
+            categoryStorage.add(std::make_shared<Category>(12, "Прочие доходы", "Income", "[Пр+]", "Подработка, подарки, продажа вещей"));
 
             Record::updateNextId(12);
             save();
@@ -357,13 +348,13 @@ namespace ZenMoneyApp {
         });
     }
 
-    bool CategoryManager::isSystemCategory(int categoryId) const noexcept {
+    bool CategoryManager::isSystemCategory(int categoryId) const {
         return categoryId >= 1 && categoryId <= 12;
     }
 
     bool CategoryManager::deleteCategory(int categoryId) {
         if (isSystemCategory(categoryId)) {
-            throw ValidationException("Нельзя удалить системную предопределенную категорию классификатора!");
+            throw ValidationException("Нельзя удалить системную категорию!");
         }
         bool res = categoryStorage.remove(categoryId);
         if (res) {
@@ -389,10 +380,6 @@ namespace ZenMoneyApp {
         auto cat = findById(categoryId);
         return cat ? cat->getCategoryName() : "Неизвестная категория";
     }
-
-    // ========================================================================
-    // 4. TransactionFactory
-    // ========================================================================
 
     std::shared_ptr<Income> TransactionFactory::createIncome(
         int userId, int accountId, int categoryId, double amount,
@@ -426,14 +413,10 @@ namespace ZenMoneyApp {
                 return exp;
             }
         } catch (const std::exception&) {
-            // Повреждённая запись пропускается
+            // Пропускаем поврежденную строку
         }
         return nullptr;
     }
-
-    // ========================================================================
-    // 5. TransactionManager
-    // ========================================================================
 
     TransactionManager::TransactionManager(const std::string& storagePath)
         : transactionStorage(storagePath) {
@@ -492,9 +475,8 @@ namespace ZenMoneyApp {
         outFile.close();
     }
 
-    // [ТЗ 4.8]: Перегрузка методов addTransaction
     void TransactionManager::addTransaction(std::shared_ptr<Income> income, std::shared_ptr<Account> account) {
-        if (!income) throw ValidationException("Транзакция дохода не инициализирована!");
+        if (!income) throw ValidationException("Не задан доход!");
         if (!account) throw ValidationException("Целевой счет для начисления дохода не найден!");
         if (!isPositiveAmount(income->getAmount())) {
             throw ValidationException("Сумма дохода должна быть строго положительной!");
@@ -503,7 +485,6 @@ namespace ZenMoneyApp {
             throw ValidationException("Некорректная дата дохода! Формат: ДД.ММ.ГГГГ");
         }
 
-        // [ТЗ 3 (A3.2.2)]: Автоматическое увеличение баланса счета
         income->apply(account);
 
         transactionStorage.add(income);
@@ -511,7 +492,7 @@ namespace ZenMoneyApp {
     }
 
     void TransactionManager::addTransaction(std::shared_ptr<Expense> expense, std::shared_ptr<Account> account) {
-        if (!expense) throw ValidationException("Транзакция расхода не инициализирована!");
+        if (!expense) throw ValidationException("Не задан расход!");
         if (!account) throw ValidationException("Счет для списания расхода не найден!");
         if (!isPositiveAmount(expense->getAmount())) {
             throw ValidationException("Сумма расхода должна быть строго положительной!");
@@ -520,12 +501,10 @@ namespace ZenMoneyApp {
             throw ValidationException("Некорректная дата расхода! Формат: ДД.ММ.ГГГГ");
         }
 
-        // [ТЗ 3 (A1.2)]: Проверка достаточности баланса счета (Balance >= Amount)
         if (account->getBalance() < expense->getAmount()) {
             throw InsufficientFundsException(account->getBalance(), expense->getAmount());
         }
 
-        // [ТЗ 3 (A3.2.2)]: Списание средств с баланса счета
         expense->apply(account);
 
         transactionStorage.add(expense);
@@ -551,7 +530,6 @@ namespace ZenMoneyApp {
         save();
     }
 
-    // [ТЗ 4.8]: Перегрузка методов find
     std::shared_ptr<Transaction> TransactionManager::find(int transactionId) const {
         return transactionStorage.getById(transactionId);
     }
@@ -566,7 +544,6 @@ namespace ZenMoneyApp {
         auto tx = find(transactionId);
         if (!tx) return false;
 
-        // Откат баланса на счете
         if (account) {
             tx->rollback(account);
         }
@@ -576,6 +553,33 @@ namespace ZenMoneyApp {
             save();
         }
         return res;
+    }
+
+    bool TransactionManager::hasAccountTransactions(int accountId) const {
+        for (const auto& tx : transactionStorage.getAll()) {
+            if (tx && tx->getAccountId() == accountId) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void TransactionManager::deleteAccountTransactions(int accountId) {
+        std::vector<int> idsToDelete;
+        for (const auto& tx : transactionStorage.getAll()) {
+            if (tx && tx->getAccountId() == accountId) {
+                idsToDelete.push_back(tx->getId());
+            }
+        }
+        bool changed = false;
+        for (int txId : idsToDelete) {
+            if (transactionStorage.remove(txId)) {
+                changed = true;
+            }
+        }
+        if (changed) {
+            save();
+        }
     }
 
     void TransactionManager::deleteUserTransactions(int userId) {
@@ -755,10 +759,6 @@ namespace ZenMoneyApp {
         return sum;
     }
 
-    // ========================================================================
-    // 6. BudgetManager
-    // ========================================================================
-
     BudgetManager::BudgetManager(const std::string& budgetPath, const std::string& limitPath)
         : budgetStorage(budgetPath), limitStorage(limitPath) {
         load();
@@ -873,19 +873,18 @@ namespace ZenMoneyApp {
         });
     }
 
-    // [ТЗ 3 (A3.2.1)]: Мониторинг соблюдения лимитов категорий
     bool BudgetManager::checkLimit(int userId, int categoryId, double expenseAmount,
                                   double currentCategorySpent, std::string& outWarning,
                                   const std::string& categoryName) const {
         outWarning = "";
         auto activeBudget = getActiveBudget(userId);
         if (!activeBudget) {
-            return true; // Активный бюджет не задан, лимит не проверяется
+            return true;
         }
 
         auto lim = findLimit(activeBudget->getBudgetId(), categoryId);
         if (!lim) {
-            return true; // Лимит по данной категории не установлен
+            return true;
         }
 
         double totalProjected = currentCategorySpent + expenseAmount;
@@ -934,10 +933,6 @@ namespace ZenMoneyApp {
         }
     }
 
-    // ========================================================================
-    // 7. ReportManager
-    // ========================================================================
-
     ReportManager::ReportManager(const std::string& storagePath)
         : reportStorage(storagePath) {
         load();
@@ -957,6 +952,10 @@ namespace ZenMoneyApp {
         const TransactionManager& txMgr,
         const CategoryManager& catMgr,
         const BudgetManager& budgetMgr) {
+
+        if (!startDate.empty() && !endDate.empty() && !InputValidator::isDateLessOrEqual(startDate, endDate)) {
+            throw ValidationException("Дата начала периода не может быть позже даты окончания.");
+        }
 
         double totalInc = txMgr.getTotalIncome(userId, startDate, endDate);
         double totalExp = txMgr.getTotalExpense(userId, startDate, endDate);
@@ -1031,6 +1030,10 @@ namespace ZenMoneyApp {
     std::shared_ptr<Report> ReportManager::generateExpenseStructureReport(
         int userId, const std::string& startDate, const std::string& endDate,
         const TransactionManager& txMgr, const CategoryManager& catMgr) {
+
+        if (!startDate.empty() && !endDate.empty() && !InputValidator::isDateLessOrEqual(startDate, endDate)) {
+            throw ValidationException("Дата начала периода не может быть позже даты окончания.");
+        }
 
         double totalExp = txMgr.getTotalExpense(userId, startDate, endDate);
 
@@ -1117,4 +1120,4 @@ namespace ZenMoneyApp {
         }
     }
 
-} // namespace ZenMoneyApp
+}

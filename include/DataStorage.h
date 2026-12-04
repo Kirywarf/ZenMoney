@@ -4,7 +4,6 @@
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
-#include <functional>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -12,31 +11,26 @@
 
 namespace ZenMoneyApp {
 
-    // [ТЗ 4.9]: Шаблонный класс-репозиторий DataStorage<T> для работы с коллекциями сущностей и файлами
-    // [ТЗ 4.12]: Использование контейнеров STL (std::vector, std::unordered_map) и умных указателей (std::shared_ptr)
-    // [ТЗ 4.13]: Файловые потоки std::ifstream / std::ofstream с проверкой состояния is_open() и fail()
     template <typename T>
     class DataStorage {
     private:
         std::vector<std::shared_ptr<T>> items;
-        std::unordered_map<int, std::shared_ptr<T>> lookup; // O(1) доступ по ID
+        std::unordered_map<int, std::shared_ptr<T>> lookup;
         std::string storageFilePath;
 
     public:
         DataStorage() = default;
         explicit DataStorage(const std::string& filePath) : storageFilePath(filePath) {}
 
-        const std::string& getFilePath() const noexcept { return storageFilePath; }
+        const std::string& getFilePath() const { return storageFilePath; }
         void setFilePath(const std::string& path) { storageFilePath = path; }
 
-        // Добавление элемента в хранилище
         void add(std::shared_ptr<T> item) {
             if (!item) return;
             items.push_back(item);
             lookup[item->getId()] = item;
         }
 
-        // Получение по ID
         std::shared_ptr<T> getById(int id) const {
             auto it = lookup.find(id);
             if (it != lookup.end()) {
@@ -45,12 +39,10 @@ namespace ZenMoneyApp {
             return nullptr;
         }
 
-        // Получение всех элементов
-        const std::vector<std::shared_ptr<T>>& getAll() const noexcept {
+        const std::vector<std::shared_ptr<T>>& getAll() const {
             return items;
         }
 
-        // Удаление элемента по ID
         bool remove(int id) {
             auto it = lookup.find(id);
             if (it == lookup.end()) {
@@ -68,21 +60,19 @@ namespace ZenMoneyApp {
             return true;
         }
 
-        // Очистка хранилища
         void clear() {
             items.clear();
             lookup.clear();
         }
 
-        size_t size() const noexcept {
+        size_t size() const {
             return items.size();
         }
 
-        bool empty() const noexcept {
+        bool empty() const {
             return items.empty();
         }
 
-        // [ТЗ 4.9]: Шаблонный метод фильтрации с пользовательским предикатом
         template <typename Predicate>
         std::vector<std::shared_ptr<T>> filter(Predicate pred) const {
             std::vector<std::shared_ptr<T>> result;
@@ -94,13 +84,11 @@ namespace ZenMoneyApp {
             return result;
         }
 
-        // [ТЗ 4.9]: Шаблонный метод сортировки с пользовательским компаратором
         template <typename Comparator>
         void sort(Comparator comp) {
             std::sort(items.begin(), items.end(), comp);
         }
 
-        // [ТЗ 4.13]: Сохранение в файл с контролем ошибок потока вывода
         void saveToFile() const {
             if (storageFilePath.empty()) return;
 
@@ -126,13 +114,12 @@ namespace ZenMoneyApp {
             outFile.close();
         }
 
-        // [ТЗ 4.13]: Загрузка из файла с контролем ошибок потока ввода
         void loadFromFile() {
             if (storageFilePath.empty()) return;
 
             std::ifstream inFile(storageFilePath);
             if (!inFile.is_open()) {
-                // Если файла еще нет, это нормально при первом запуске
+                // При первом запуске файла может еще не быть
                 return;
             }
 
@@ -142,7 +129,7 @@ namespace ZenMoneyApp {
                 try {
                     inFile >> *item;
                 } catch (const std::exception&) {
-                    // Повреждённая строка файла пропускается
+                    // Пропускаем поврежденную строку
                     if (inFile.eof()) break;
                     continue;
                 }
@@ -158,4 +145,4 @@ namespace ZenMoneyApp {
         }
     };
 
-} // namespace ZenMoneyApp
+}

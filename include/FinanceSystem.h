@@ -2,12 +2,9 @@
 
 #include "Services.h"
 #include <memory>
-#include <string>
 
 namespace ZenMoneyApp {
 
-    // [ТЗ 4.14]: Паттерн проектирования ООП - Singleton (Одиночка)
-    // Главный контроллер системы личных финансов
     class FinanceSystem {
     private:
         UserManager userManager;
@@ -19,12 +16,11 @@ namespace ZenMoneyApp {
 
         std::shared_ptr<User> currentUser;
         bool isRunning;
+        bool adminInUserMode;
 
-        // [ТЗ 4.14]: Приватный конструктор для реализации паттерна Singleton
         FinanceSystem();
 
     public:
-        // Запрет копирования и присваивания (правило Singleton)
         FinanceSystem(const FinanceSystem&) = delete;
         FinanceSystem& operator=(const FinanceSystem&) = delete;
         FinanceSystem(FinanceSystem&&) = delete;
@@ -32,14 +28,12 @@ namespace ZenMoneyApp {
 
         ~FinanceSystem();
 
-        // Точка доступа к единственному экземпляру Singleton
         static FinanceSystem& getInstance();
 
         void run();
         void saveAll();
 
     private:
-        // Меню
         void showAuthMenu();
         void handleLogin();
         void handleRegistration();
@@ -48,7 +42,6 @@ namespace ZenMoneyApp {
         void showUserMenu();
         void showAdminMenu();
 
-        // Функции пользователя
         void menuManageAccounts();
         void menuAddAccount();
         void menuEditAccount();
@@ -76,11 +69,10 @@ namespace ZenMoneyApp {
         void menuViewCategories();
         void menuUserProfile();
 
-        // Функции администратора
         void adminManageUsers();
         void adminManageCategories();
         void adminViewAllTransactions();
         void adminSystemStats();
     };
 
-} // namespace ZenMoneyApp
+}
