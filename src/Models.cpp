@@ -1,16 +1,38 @@
 #include "Models.h"
 #include "Common.h"
 #include <cstring>
+#include <iomanip>
 #include <sstream>
 #include <utility>
 
 namespace ZenMoneyApp {
+
+    // Внутренние хелперы только для этого файла (форматирование сумм и приведение ролей/типов к единому виду)
+    static std::string formatAmount(double val) {
+        std::ostringstream oss;
+        oss << std::fixed << std::setprecision(2) << val;
+        return oss.str();
+    }
 
     static void trimTrailingCR(std::string& s) {
         if (!s.empty() && s.back() == '\r') {
             s.pop_back();
         }
     }
+
+    static std::string normalizeUserRole(const std::string& r) {
+        if (r == "Admin" || r == "Администратор") return "Администратор";
+        if (r == "User" || r == "Пользователь") return "Пользователь";
+        return r;
+    }
+
+    static std::string normalizeCategoryType(const std::string& t) {
+        if (t == "Income" || t == "Доход") return "Доход";
+        if (t == "Expense" || t == "Расход") return "Расход";
+        return t;
+    }
+
+    // --- Базовый абстрактный класс Record ---
 
     int Record::nextId = 1;
     int Record::totalRecordsCreated = 0;
@@ -50,6 +72,7 @@ namespace ZenMoneyApp {
         return this->id < other.id;
     }
 
+    // Дружественные операторы << и >> работают полиморфно: вызывают нужные serialize/deserialize
     std::ostream& operator<<(std::ostream& os, const Record& record) {
         record.serialize(os);
         return os;
@@ -60,8 +83,10 @@ namespace ZenMoneyApp {
         return is;
     }
 
+    // --- Класс User (с ручным выделением памяти для char* notes и правилом пяти) ---
+
     User::User()
-        : Record(), login(""), passwordHash(""), fullName(""), phone(""), role("User"), notes(nullptr) {
+        : Record(), login(""), passwordHash(""), fullName(""), phone(""), role("Пользователь"), notes(nullptr) {
         setNotes("");
     }
 
@@ -69,10 +94,11 @@ namespace ZenMoneyApp {
                const std::string& name, const std::string& userPhone,
                const std::string& userRole, const std::string& userNotes)
         : Record(userId), login(userLogin), passwordHash(pwdHash), fullName(name),
-          phone(userPhone), role(userRole), notes(nullptr) {
+          phone(userPhone), role(normalizeUserRole(userRole)), notes(nullptr) {
         setNotes(userNotes);
     }
 
+    // При копировании выделяем отдельный буфер, чтобы два объекта не указывали на один кусок памяти
     User::User(const User& other)
         : Record(other.id), login(other.login), passwordHash(other.passwordHash),
           fullName(other.fullName), phone(other.phone), role(other.role), notes(nullptr) {
@@ -92,6 +118,7 @@ namespace ZenMoneyApp {
         return *this;
     }
 
+    // При перемещении просто забираем указатель себе и зануляем его у временного объекта
     User::User(User&& other) noexcept
         : Record(other.id), login(std::move(other.login)), passwordHash(std::move(other.passwordHash)),
           fullName(std::move(other.fullName)), phone(std::move(other.phone)), role(std::move(other.role)),
@@ -119,10 +146,15 @@ namespace ZenMoneyApp {
         notes = nullptr;
     }
 
+    void User::setRole(const std::string& newRole) {
+        role = normalizeUserRole(newRole);
+    }
+
     std::string User::getNotes() const {
         return notes ? std::string(notes) : std::string("");
     }
 
+    // Выделяем новый буфер с запасом под '\0' до удаления старого (безопасно даже при передаче своих же данных)
     void User::setNotes(const std::string& newNotes) {
         size_t len = newNotes.length();
         char* newBuf = new char[len + 1];
@@ -162,8 +194,11 @@ namespace ZenMoneyApp {
             id = std::stoi(idStr);
             Record::updateNextId(id);
         }
+        role = normalizeUserRole(role);
         setNotes(userNotes);
     }
+
+    // --- Класс Account (счета пользователя и перегрузка операторов баланса) ---
 
     Account::Account()
         : Record(), userId(0), accountName(""), accountType("Наличные"),
@@ -228,7 +263,7 @@ namespace ZenMoneyApp {
            << userId << "|"
            << accountName << "|"
            << accountType << "|"
-           << balance << "|"
+           << formatAmount(balance) << "|"
            << currency << "|"
            << createdDate << "|"
            << notes << "\n";
@@ -264,12 +299,18 @@ namespace ZenMoneyApp {
         }
     }
 
+    // --- Класс Category (справочник категорий доходов и расходов) ---
+
     Category::Category()
-        : Record(), categoryName(""), type("Expense"), icon("[Кат]"), description("") {}
+        : Record(), categoryName(""), type("Расход"), icon("[Кат]"), description("") {}
 
     Category::Category(int catId, const std::string& name, const std::string& catType,
                        const std::string& catIcon, const std::string& desc)
-        : Record(catId), categoryName(name), type(catType), icon(catIcon), description(desc) {}
+        : Record(catId), categoryName(name), type(normalizeCategoryType(catType)), icon(catIcon), description(desc) {}
+
+    void Category::setType(const std::string& catType) {
+        type = normalizeCategoryType(catType);
+    }
 
     void Category::serialize(std::ostream& os) const {
         os << id << "|"
@@ -298,7 +339,10 @@ namespace ZenMoneyApp {
             id = std::stoi(idStr);
             Record::updateNextId(id);
         }
+        type = normalizeCategoryType(type);
     }
+
+    // --- Класс Budget (план доходов и расходов на период) ---
 
     Budget::Budget()
         : Record(), userId(0), startDate(""), endDate(""),
@@ -315,8 +359,8 @@ namespace ZenMoneyApp {
            << userId << "|"
            << startDate << "|"
            << endDate << "|"
-           << totalIncome << "|"
-           << totalBudget << "|"
+           << formatAmount(totalIncome) << "|"
+           << formatAmount(totalBudget) << "|"
            << status << "|"
            << notes << "\n";
     }
@@ -354,6 +398,8 @@ namespace ZenMoneyApp {
         }
     }
 
+    // --- Класс Limit (лимит трат на конкретную категорию в бюджете) ---
+
     Limit::Limit()
         : Record(), budgetId(0), categoryId(0), limitAmount(0.0), notes("") {}
 
@@ -364,7 +410,7 @@ namespace ZenMoneyApp {
         os << id << "|"
            << budgetId << "|"
            << categoryId << "|"
-           << limitAmount << "|"
+           << formatAmount(limitAmount) << "|"
            << notes << "\n";
     }
 
@@ -398,6 +444,8 @@ namespace ZenMoneyApp {
         }
     }
 
+    // --- Промежуточный абстрактный класс Transaction ---
+
     Transaction::Transaction()
         : Record(), userId(0), accountId(0), categoryId(0), amount(0.0),
           date(""), description("") {}
@@ -415,6 +463,8 @@ namespace ZenMoneyApp {
         }
         return this->amount < other.amount;
     }
+
+    // --- Класс Income (доход, 3-й уровень наследования) ---
 
     Income::Income()
         : Transaction(), source("") {}
@@ -441,7 +491,7 @@ namespace ZenMoneyApp {
            << userId << "|"
            << accountId << "|"
            << categoryId << "|"
-           << amount << "|"
+           << formatAmount(amount) << "|"
            << date << "|"
            << source << "|"
            << description << "\n";
@@ -475,6 +525,8 @@ namespace ZenMoneyApp {
         if (!amtStr.empty()) amount = std::stod(amtStr);
     }
 
+    // --- Класс Expense (расход, 3-й уровень наследования) ---
+
     Expense::Expense()
         : Transaction(), merchant(""), paymentMethod("Карта") {}
 
@@ -501,7 +553,7 @@ namespace ZenMoneyApp {
            << userId << "|"
            << accountId << "|"
            << categoryId << "|"
-           << amount << "|"
+           << formatAmount(amount) << "|"
            << date << "|"
            << merchant << "|"
            << paymentMethod << "|"
@@ -537,6 +589,8 @@ namespace ZenMoneyApp {
         if (!amtStr.empty()) amount = std::stod(amtStr);
     }
 
+    // --- Класс Report (текстовые аналитические отчеты) ---
+
     Report::Report()
         : Record(), userId(0), budgetId(0), reportType("сводный баланс"),
           generatedDate(""), periodAnalyzed(""), reportData("") {}
@@ -547,6 +601,7 @@ namespace ZenMoneyApp {
         : Record(rId), userId(uId), budgetId(bId), reportType(type),
           generatedDate(genDate), periodAnalyzed(period), reportData(data) {}
 
+    // Так как в файле reports.txt одна запись = одна строка, экранируем переносы строк внутри текста отчета
     static std::string escapeReportText(const std::string& raw) {
         std::string escaped;
         escaped.reserve(raw.size());

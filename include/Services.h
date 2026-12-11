@@ -1,5 +1,8 @@
 #pragma once
 
+// Сервисный слой (бизнес-логика).
+// Каждый менеджер отвечает за свой набор данных, валидацию, расчеты и сохранение через DataStorage.
+
 #include "Models.h"
 #include "DataStorage.h"
 #include <memory>
@@ -8,6 +11,7 @@
 
 namespace ZenMoneyApp {
 
+    // Управление пользователями: вход, регистрация, смена ролей и создание дефолтного админа
     class UserManager {
     private:
         DataStorage<User> userStorage;
@@ -23,7 +27,7 @@ namespace ZenMoneyApp {
         std::shared_ptr<User> registerUser(
             const std::string& login, const std::string& rawPassword,
             const std::string& fullName, const std::string& phone,
-            const std::string& role = "User", const std::string& notes = "");
+            const std::string& role = "Пользователь", const std::string& notes = "");
 
         std::shared_ptr<User> findById(int userId) const;
         std::shared_ptr<User> findByLogin(const std::string& login) const;
@@ -37,6 +41,7 @@ namespace ZenMoneyApp {
         void initializeDefaultAdmin();
     };
 
+    // Управление счетами пользователей, подсчет остатков по валютам и переводы между счетами
     class AccountManager {
     private:
         DataStorage<Account> accountStorage;
@@ -66,6 +71,7 @@ namespace ZenMoneyApp {
         double getTotalBalanceByCurrency(int userId, const std::string& currency) const;
     };
 
+    // Управление справочником категорий + защита системных категорий (ID 1..12) от удаления
     class CategoryManager {
     private:
         DataStorage<Category> categoryStorage;
@@ -97,6 +103,8 @@ namespace ZenMoneyApp {
         std::string getCategoryName(int categoryId) const;
     };
 
+    // Фабрика транзакций (паттерн Factory).
+    // Нужна, чтобы централизованно создавать Income/Expense и восстанавливать нужный тип при чтении файла.
     class TransactionFactory {
     public:
         static std::shared_ptr<Income> createIncome(
@@ -113,6 +121,7 @@ namespace ZenMoneyApp {
             const std::string& type, const std::string& serializedData);
     };
 
+    // Управление всеми доходами и расходами: добавление, откат баланса, фильтры, сортировка и агрегация сумм
     class TransactionManager {
     private:
         DataStorage<Transaction> transactionStorage;
@@ -123,10 +132,12 @@ namespace ZenMoneyApp {
         void load();
         void save();
 
+        // Перегруженные методы добавления: для дохода, расхода и обобщенного указателя Transaction
         void addTransaction(std::shared_ptr<Income> income, std::shared_ptr<Account> account);
         void addTransaction(std::shared_ptr<Expense> expense, std::shared_ptr<Account> account);
         void addTransaction(std::shared_ptr<Transaction> tx, std::shared_ptr<Account> account);
 
+        // Перегрузка поиска: по точному ID или по подстроке в описании
         std::shared_ptr<Transaction> find(int transactionId) const;
         std::vector<std::shared_ptr<Transaction>> find(const std::string& description) const;
 
@@ -156,16 +167,35 @@ namespace ZenMoneyApp {
 
         void sortByDate(bool ascending = false);
         void sortByAmount(bool ascending = false);
-        void sortByDescription(bool ascending = true);
 
+        // Аналитические подсчеты (есть перегрузки с фильтром по конкретной валюте счета)
         double getCategoryExpenseSum(int userId, int categoryId,
                                      const std::string& startDate = "",
                                      const std::string& endDate = "") const;
+        // Аналитические подсчеты (есть перегрузки с фильтром по конкретной валюте счета)
+        double getCategoryExpenseSum(int userId, int categoryId,
+                                     const std::string& startDate,
+                                     const std::string& endDate,
+                                     const AccountManager& accMgr,
+                                     const std::string& currency) const;
 
         double getTotalIncome(int userId, const std::string& startDate = "", const std::string& endDate = "") const;
+        double getTotalIncome(int userId, const std::string& startDate,
+                              const std::string& endDate,
+                              const AccountManager& accMgr,
+                              const std::string& currency) const;
         double getTotalExpense(int userId, const std::string& startDate = "", const std::string& endDate = "") const;
+        double getTotalExpense(int userId, const std::string& startDate,
+                               const std::string& endDate,
+                               const AccountManager& accMgr,
+                               const std::string& currency) const;
+        std::vector<std::string> getUsedCurrencies(int userId,
+                                                   const std::string& startDate,
+                                                   const std::string& endDate,
+                                                   const AccountManager& accMgr) const;
     };
 
+    // Управление бюджетами на период и лимитами по отдельным категориям
     class BudgetManager {
     private:
         DataStorage<Budget> budgetStorage;
@@ -201,6 +231,7 @@ namespace ZenMoneyApp {
         void deleteUserBudgets(int userId);
     };
 
+    // Генерация сводных финансовых отчетов и экспорт в текстовый файл
     class ReportManager {
     private:
         DataStorage<Report> reportStorage;
@@ -216,11 +247,13 @@ namespace ZenMoneyApp {
             const std::string& startDate, const std::string& endDate,
             const TransactionManager& txMgr,
             const CategoryManager& catMgr,
-            const BudgetManager& budgetMgr);
+            const BudgetManager& budgetMgr,
+            const AccountManager* accMgr = nullptr);
 
         std::shared_ptr<Report> generateExpenseStructureReport(
             int userId, const std::string& startDate, const std::string& endDate,
-            const TransactionManager& txMgr, const CategoryManager& catMgr);
+            const TransactionManager& txMgr, const CategoryManager& catMgr,
+            const AccountManager* accMgr = nullptr);
 
         std::vector<std::shared_ptr<Report>> getUserReports(int userId) const;
         std::shared_ptr<Report> findById(int reportId) const;

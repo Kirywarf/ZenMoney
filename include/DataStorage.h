@@ -1,5 +1,8 @@
 #pragma once
 
+// Универсальное шаблонное хранилище для всех сущностей (паттерн Repository).
+// Держит записи в памяти и синхронизирует их с текстовыми файлами в папке data/.
+
 #include "Common.h"
 #include <algorithm>
 #include <filesystem>
@@ -11,11 +14,13 @@
 
 namespace ZenMoneyApp {
 
+    // Шаблонный класс DataStorage<T>:
+    // T — любая модель, унаследованная от Record (должна иметь getId(), << и >>).
     template <typename T>
     class DataStorage {
     private:
-        std::vector<std::shared_ptr<T>> items;
-        std::unordered_map<int, std::shared_ptr<T>> lookup;
+        std::vector<std::shared_ptr<T>> items;                  // основной список (сохраняет порядок и удобен для сортировок)
+        std::unordered_map<int, std::shared_ptr<T>> lookup;     // индекс по ID для быстрого поиска за O(1)
         std::string storageFilePath;
 
     public:
@@ -25,6 +30,7 @@ namespace ZenMoneyApp {
         const std::string& getFilePath() const { return storageFilePath; }
         void setFilePath(const std::string& path) { storageFilePath = path; }
 
+        // Добавить элемент в список и сразу проиндексировать по его ID
         void add(std::shared_ptr<T> item) {
             if (!item) return;
             items.push_back(item);
@@ -73,6 +79,7 @@ namespace ZenMoneyApp {
             return items.empty();
         }
 
+        // Шаблонные методы для фильтрации (по лямбде-условию) и сортировки (по компаратору)
         template <typename Predicate>
         std::vector<std::shared_ptr<T>> filter(Predicate pred) const {
             std::vector<std::shared_ptr<T>> result;
@@ -89,6 +96,7 @@ namespace ZenMoneyApp {
             std::sort(items.begin(), items.end(), comp);
         }
 
+        // Сохранение всех записей в текстовый файл через перегруженный operator<<
         void saveToFile() const {
             if (storageFilePath.empty()) return;
 
@@ -114,6 +122,7 @@ namespace ZenMoneyApp {
             outFile.close();
         }
 
+        // Загрузка записей из файла при старте (битые строки пропускаем, чтобы не уронить программу)
         void loadFromFile() {
             if (storageFilePath.empty()) return;
 

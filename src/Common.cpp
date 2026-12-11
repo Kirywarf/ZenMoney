@@ -12,6 +12,8 @@
 
 namespace ZenMoneyApp {
 
+    // --- Классы исключений ---
+
     FinanceException::FinanceException(const std::string& msg)
         : message(msg) {}
 
@@ -56,6 +58,8 @@ namespace ZenMoneyApp {
             << (currentSpent + attemptAmount - limitAmount) << ")";
         message = oss.str();
     }
+
+    // --- Утилиты валидации ввода и работы с датами (InputValidator) ---
 
     bool InputValidator::isValidDate(const std::string& dateStr) {
         if (dateStr.length() != 10) return false;
@@ -127,6 +131,7 @@ namespace ZenMoneyApp {
         return d1 < d2;
     }
 
+    // XOR-обфускация пароля с переводом в hex, чтобы не хранить пароли в файле в открытом виде
     std::string InputValidator::encryptPassword(const std::string& rawPassword) {
         static const std::string salt = "ZenMoney_Secret_Key_2026";
         std::string hexResult = "";
@@ -139,35 +144,27 @@ namespace ZenMoneyApp {
         return hexResult;
     }
 
-    std::string InputValidator::decryptPassword(const std::string& encryptedPassword) {
-        static const std::string salt = "ZenMoney_Secret_Key_2026";
-        std::string rawResult = "";
-        for (size_t i = 0; i + 1 < encryptedPassword.length(); i += 2) {
-            std::string byteString = encryptedPassword.substr(i, 2);
-            unsigned int byteVal;
-            std::stringstream ss;
-            ss << std::hex << byteString;
-            ss >> byteVal;
-            char c = static_cast<char>(byteVal ^ salt[(i / 2) % salt.length()]);
-            rawResult += c;
-        }
-        return rawResult;
-    }
-
     int InputValidator::readInt(const std::string& prompt, int minVal, int maxVal) {
         int value;
         while (true) {
             std::cout << prompt;
             if (std::cin >> value) {
-                if (value >= minVal && value <= maxVal) {
-                    std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-                    return value;
+                // Проверяем, что после числа пользователь не ввел лишний мусор (например "12abc")
+                std::string rest;
+                std::getline(std::cin, rest);
+                if (rest.find_first_not_of(" \t\r") == std::string::npos) {
+                    if (value >= minVal && value <= maxVal) {
+                        return value;
+                    }
+                    std::cout << " [!] Число должно быть в диапазоне от " << minVal << " до " << maxVal << ". Повторите ввод.\n";
+                } else {
+                    std::cout << " [!] Некорректный ввод! Ожидается целое число.\n";
                 }
-                std::cout << " [!] Число должно быть в диапазоне от " << minVal << " до " << maxVal << ". Повторите ввод.\n";
             } else {
                 if (std::cin.eof()) {
                     throw ValidationException("Поток ввода завершен!");
                 }
+                // Сбрасываем флаг ошибки потока и чистим буфер до конца строки
                 std::cout << " [!] Некорректный ввод! Ожидается целое число.\n";
                 std::cin.clear();
                 std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
@@ -180,11 +177,16 @@ namespace ZenMoneyApp {
         while (true) {
             std::cout << prompt;
             if (std::cin >> value) {
-                if (value >= minVal && value <= maxVal) {
-                    std::cin.ignore(std::numeric_limits<std::streamsize>::max(), '\n');
-                    return value;
+                std::string rest;
+                std::getline(std::cin, rest);
+                if (rest.find_first_not_of(" \t\r") == std::string::npos) {
+                    if (value >= minVal && value <= maxVal) {
+                        return value;
+                    }
+                    std::cout << " [!] Сумма должна быть от " << minVal << " до " << maxVal << ". Повторите ввод.\n";
+                } else {
+                    std::cout << " [!] Некорректный ввод! Ожидается вещественное число.\n";
                 }
-                std::cout << " [!] Сумма должна быть от " << minVal << " до " << maxVal << ". Повторите ввод.\n";
             } else {
                 if (std::cin.eof()) {
                     throw ValidationException("Поток ввода завершен!");
@@ -265,6 +267,10 @@ namespace ZenMoneyApp {
 #endif
     }
 
+    // --- Отрисовка консольных таблиц (ConsoleTable) ---
+
+    // Обычный std::string::length() для кириллицы в UTF-8 возвращает в 2 раза больше байт, чем реальных букв.
+    // Считаем только старшие байты символов (пропуская байты продолжения 10xxxxxx), чтобы столбцы не съезжали.
     size_t ConsoleTable::utf8Length(const std::string& str) {
         size_t len = 0;
         for (size_t i = 0; i < str.length(); ++i) {
@@ -326,13 +332,6 @@ namespace ZenMoneyApp {
         }
 
         printSeparator(os);
-    }
-
-    void ConsoleTable::clear() {
-        rows.clear();
-        for (size_t i = 0; i < headers.size(); ++i) {
-            colWidths[i] = static_cast<int>(utf8Length(headers[i]));
-        }
     }
 
 }

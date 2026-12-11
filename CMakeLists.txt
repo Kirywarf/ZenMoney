@@ -9,4 +9,9 @@ include_directories(include)
 file(GLOB_RECURSE SOURCES "src/*.cpp")
 
 add_executable(ZenMoney ${SOURCES})
-target_compile_options(ZenMoney PRIVATE -Wall -Wextra)
+
+if (MSVC)
+    target_compile_options(ZenMoney PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(ZenMoney PRIVATE -Wall -Wextra)
+endif()

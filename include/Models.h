@@ -1,27 +1,34 @@
 #pragma once
 
+// Модели предметной области (сущности, которые хранятся в базе и участвуют в расчетах).
+// Иерархия наследования: Record (1 ур.) -> Transaction (2 ур.) -> Income / Expense (3 ур.).
+
 #include <iostream>
 #include <memory>
 #include <string>
 
 namespace ZenMoneyApp {
 
+    // Базовый АБСТРАКТНЫЙ класс для любой записи в системе (1-й уровень наследования).
+    // Содержит общий ID, глобальный генератор ID и чисто виртуальный интерфейс для чтения/записи.
     class Record {
     protected:
         int id;
 
-        static int nextId;
-        static int totalRecordsCreated;
+        static int nextId;              // следующий свободный ID для автоинкремента
+        static int totalRecordsCreated; // общий счетчик созданных за сессию объектов (для статистики админа)
 
     public:
         Record();
         Record(int recordId);
         virtual ~Record();
 
+        // Статические методы для работы со сквозной нумерацией записей
         static int generateId();
         static void updateNextId(int loadedId);
         static int getTotalRecordsCreated() noexcept;
 
+        // Чисто виртуальные методы (= 0) — именно они делают класс абстрактным
         virtual void serialize(std::ostream& os) const = 0;
         virtual void deserialize(std::istream& is) = 0;
         virtual int getId() const = 0;
@@ -32,18 +39,21 @@ namespace ZenMoneyApp {
         bool operator==(const Record& other) const noexcept;
         bool operator<(const Record& other) const;
 
+        // Дружественные операторы: полиморфно вызывают serialize/deserialize у нужного наследника
         friend std::ostream& operator<<(std::ostream& os, const Record& record);
         friend std::istream& operator>>(std::istream& is, Record& record);
     };
 
+    // Модель пользователя (логин, хеш пароля, роль и заметки).
+    // Здесь специально используется сырой указатель char* notes с ручным выделением памяти (правило пяти).
     class User : public Record {
     private:
         std::string login;
         std::string passwordHash;
         std::string fullName;
         std::string phone;
-        std::string role; // "Admin" или "User"
-        char* notes;
+        std::string role; // "Администратор" или "Пользователь"
+        char* notes;      // динамически выделяемая C-строка под заметки
 
     public:
         User();
@@ -51,6 +61,7 @@ namespace ZenMoneyApp {
              const std::string& name, const std::string& userPhone,
              const std::string& userRole, const std::string& userNotes);
 
+        // Правило пяти (копирование, перемещение и деструктор) для безопасной работы с char* notes
         User(const User& other);
         User& operator=(const User& other);
         User(User&& other) noexcept;
@@ -74,8 +85,8 @@ namespace ZenMoneyApp {
         void setPhone(const std::string& newPhone) { phone = newPhone; }
 
         const std::string& getRole() const { return role; }
-        void setRole(const std::string& newRole) { role = newRole; }
-        bool isAdmin() const { return role == "Admin"; }
+        void setRole(const std::string& newRole);
+        bool isAdmin() const { return role == "Администратор" || role == "Admin"; }
         std::string getRoleDisplayName() const { return isAdmin() ? "Администратор" : "Пользователь"; }
 
         std::string getNotes() const;
@@ -85,6 +96,8 @@ namespace ZenMoneyApp {
         void deserialize(std::istream& is) override;
     };
 
+    // Финансовый счет/кошелек пользователя (наличные, карта, вклад и т.д.).
+    // Поддерживает пополнение и списание как через методы, так и через перегруженные операторы +, -, +=, -=.
     class Account : public Record {
     private:
         int userId;
@@ -126,6 +139,7 @@ namespace ZenMoneyApp {
         const std::string& getNotes() const { return notes; }
         void setNotes(const std::string& n) { notes = n; }
 
+        // Перегруженные операторы для удобного изменения/расчета баланса с проверкой ошибок
         Account operator+(double amount) const;
         Account operator-(double amount) const;
         Account& operator+=(double amount);
@@ -138,10 +152,11 @@ namespace ZenMoneyApp {
         void deserialize(std::istream& is) override;
     };
 
+    // Справочная категория доходов или расходов (например, "Продукты", "Зарплата")
     class Category : public Record {
     private:
         std::string categoryName;
-        std::string type; // "Income" или "Expense"
+        std::string type; // "Доход" или "Расход"
         std::string icon;
         std::string description;
 
@@ -158,7 +173,7 @@ namespace ZenMoneyApp {
         void setCategoryName(const std::string& name) { categoryName = name; }
 
         const std::string& getType() const { return type; }
-        void setType(const std::string& catType) { type = catType; }
+        void setType(const std::string& catType);
         bool isExpense() const { return type == "Expense" || type == "Расход"; }
         bool isIncome() const { return type == "Income" || type == "Доход"; }
         std::string getTypeDisplayName() const { return isIncome() ? "Доход" : "Расход"; }
@@ -173,6 +188,7 @@ namespace ZenMoneyApp {
         void deserialize(std::istream& is) override;
     };
 
+    // Бюджетный план пользователя на выбранный период дат (в BYN)
     class Budget : public Record {
     private:
         int userId;
@@ -219,6 +235,7 @@ namespace ZenMoneyApp {
         void deserialize(std::istream& is) override;
     };
 
+    // Лимит трат по конкретной категории внутри определенного бюджета
     class Limit : public Record {
     private:
         int budgetId;
@@ -250,6 +267,8 @@ namespace ZenMoneyApp {
         void deserialize(std::istream& is) override;
     };
 
+    // Промежуточный АБСТРАКТНЫЙ класс для всех денежных операций (2-й уровень наследования: Record -> Transaction).
+    // Задает общие поля и чисто виртуальные методы apply/rollback для работы со счетом.
     class Transaction : public Record {
     protected:
         int userId;
@@ -285,13 +304,18 @@ namespace ZenMoneyApp {
 
         int getId() const override { return id; }
 
+        // Операции применения к счету и отката при удалении/редактировании (реализуются в Income и Expense)
         virtual void apply(std::shared_ptr<Account> account) = 0;
         virtual void rollback(std::shared_ptr<Account> account) = 0;
         virtual std::string getType() const = 0;
+        bool isIncome() const { return getType() == "Доход" || getType() == "Income"; }
+        bool isExpense() const { return getType() == "Расход" || getType() == "Expense"; }
 
         bool operator<(const Transaction& other) const;
     };
 
+    // Конкретная транзакция ДОХОДА (3-й уровень наследования: Record -> Transaction -> Income).
+    // Добавляет источник поступления; при применении увеличивает баланс счета.
     class Income : public Transaction {
     private:
         std::string source;
@@ -303,14 +327,12 @@ namespace ZenMoneyApp {
                const std::string& desc);
 
         int getIncomeId() const { return id; }
-        const std::string& getIncomeDate() const { return date; }
-        void setIncomeDate(const std::string& d) { date = d; }
 
         const std::string& getSource() const { return source; }
         void setSource(const std::string& s) { source = s; }
 
         std::string getRecordType() const override { return "Income"; }
-        std::string getType() const override { return "Income"; }
+        std::string getType() const override { return "Доход"; }
 
         void apply(std::shared_ptr<Account> account) override;
         void rollback(std::shared_ptr<Account> account) override;
@@ -319,6 +341,8 @@ namespace ZenMoneyApp {
         void deserialize(std::istream& is) override;
     };
 
+    // Конкретная транзакция РАСХОДА (3-й уровень наследования: Record -> Transaction -> Expense).
+    // Добавляет магазин и способ оплаты; при применении списывает деньги со счета.
     class Expense : public Transaction {
     private:
         std::string merchant;
@@ -331,8 +355,6 @@ namespace ZenMoneyApp {
                 const std::string& payMethod, const std::string& desc);
 
         int getExpenseId() const { return id; }
-        const std::string& getExpenseDate() const { return date; }
-        void setExpenseDate(const std::string& d) { date = d; }
 
         const std::string& getMerchant() const { return merchant; }
         void setMerchant(const std::string& m) { merchant = m; }
@@ -341,7 +363,7 @@ namespace ZenMoneyApp {
         void setPaymentMethod(const std::string& pm) { paymentMethod = pm; }
 
         std::string getRecordType() const override { return "Expense"; }
-        std::string getType() const override { return "Expense"; }
+        std::string getType() const override { return "Расход"; }
 
         void apply(std::shared_ptr<Account> account) override;
         void rollback(std::shared_ptr<Account> account) override;
@@ -350,6 +372,7 @@ namespace ZenMoneyApp {
         void deserialize(std::istream& is) override;
     };
 
+    // Сформированный текстовый аналитический отчет (хранит готовый текст и метаданные периода)
     class Report : public Record {
     private:
         int userId;
